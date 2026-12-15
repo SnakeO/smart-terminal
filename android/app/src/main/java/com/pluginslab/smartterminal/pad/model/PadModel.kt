@@ -98,7 +98,20 @@ class PadModel(private val context: Context) {
 
     init {
         load()
-        host.onList = { list -> reconcile(list.map { it.name }) }
+        host.onList = { list -> reconcile(list.map { it.name }); releaseIdlePanes() }
+    }
+
+    /** Session -> when its pane was last in front. Same rule as IdlePanes in
+     *  SmartTerminalCore (iPad/iPhone): a pane not shown for 30 minutes is let go
+     *  (tmux keeps its screen; picking the session reattaches). Runs on each list poll. */
+    private val paneLastShown = mutableMapOf<String, Long>()
+
+    private fun releaseIdlePanes(now: Long = System.currentTimeMillis()) {
+        selected?.let { paneLastShown[it] = now }
+        panes.keys.forEach { paneLastShown.putIfAbsent(it, now) }
+        paneLastShown.keys.retainAll(panes.keys)
+        val idle = panes.keys.filter { it != selected && now - (paneLastShown[it] ?: now) >= IDLE_PANE_MS }
+        idle.forEach { name -> panes.remove(name)?.close(); paneLastShown.remove(name) }
     }
 
     val sessions: List<RemoteSession> get() = host.sessions
@@ -279,5 +292,9 @@ class PadModel(private val context: Context) {
         customTitles = o.optJSONObject("customTitles")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: emptyMap()
         groupsShown = o.optBoolean("groupsShown", true)
         adopted = o.optJSONArray("adopted")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+    }
+
+    private companion object {
+        const val IDLE_PANE_MS = 30 * 60 * 1000L
     }
 }

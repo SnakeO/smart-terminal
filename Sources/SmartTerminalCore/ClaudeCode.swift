@@ -571,3 +571,35 @@ public struct SubagentActivity: Equatable, Sendable {
         return lines.count > resultLines ? head + "\n… +\(lines.count - resultLines) lines" : head
     }
 }
+
+/// When a hidden tab may be unloaded: its work lives in tmux (here or over ssh), so
+/// ending the local shell and tmux client loses nothing and the tab reattaches when
+/// opened. Kept while a Claude in it works or waits, or the tab wants attention,
+/// since an unloaded tab is no longer watched.
+public enum IdleUnload {
+    public static func shouldUnload(hiddenFor: TimeInterval, after threshold: TimeInterval, inTmux: Bool,
+                                    agent: AgentStatus?, wantsAttention: Bool) -> Bool {
+        guard inTmux, hiddenFor >= threshold, !wantsAttention else { return false }
+        return agent == nil || agent == .idle
+    }
+}
+
+/// iPad, iPhone (and Android, in Kotlin): each session you have opened keeps an SSH
+/// channel, a tmux client on the host and a terminal emulator. One not shown for
+/// `after` is let go: tmux keeps its screen, and selecting it again reattaches. The
+/// session list and its status come from the host, not from these, so nothing is lost.
+public enum IdlePanes {
+    public static let after: TimeInterval = 30 * 60
+
+    /// Call every minute or so. Stamps the shown session (and any newly opened one),
+    /// and returns the sessions whose panes to let go, forgetting them.
+    public static func sweep(open: Set<String>, lastShown: inout [String: Date], selected: String?,
+                             now: Date, after: TimeInterval = after) -> [String] {
+        if let selected { lastShown[selected] = now }
+        for name in open where lastShown[name] == nil { lastShown[name] = now }
+        for name in lastShown.keys where !open.contains(name) { lastShown[name] = nil }
+        let idle = open.filter { $0 != selected && now.timeIntervalSince(lastShown[$0] ?? now) >= after }.sorted()
+        idle.forEach { lastShown[$0] = nil }
+        return idle
+    }
+}

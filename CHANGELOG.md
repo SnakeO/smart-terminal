@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.20.0] - 2026-12-15
+- Tabs you can't see cost less. A hidden tab checks its processes every 5 seconds instead of every second (a tmux tab used to start a `tmux list-clients` each second), and catches up the moment it is shown. Bells and output still arrive at once.
+- Idle tmux tabs unload. A tab attached to tmux, here or over ssh, that you haven't looked at for 2 hours lets go of its shell and tmux client; tmux keeps the session and the tab reattaches when you open it. Not while a Claude in it is working or waiting, or the tab wants attention, since an unloaded tab is no longer watched. Plain shell and Claude tabs are never unloaded. Shell ▸ Unload Idle tmux Tabs After 2 Hours turns it off.
+- Shell ▸ Resume All Sessions asks first when it would start more than 3 at once.
+- Leftover processes: a few seconds after launch, and from Shell ▸ End Leftover Processes…, the app looks for processes from tabs that no longer exist (left by a build before 0.19.2, or a crash) and offers to end them. It recognises its own by the gate path in their environment and leaves tmux, ssh masters and other daemons alone.
+- Debug channel: `unloadIdle [seconds]` runs the idle unload as if that much time had passed.
+
+## [iPad 0.6.0] - 2026-12-15
+- iPad/iPhone: a session not shown for 30 minutes lets go of its connection and tmux client on the host; picking it again reattaches, and tmux keeps the screen. The session list and its status are unaffected. Android does the same in its next release.
+
 ## [0.19.2] - 2026-12-15
 - Closing a tab or window now ends everything running in it. Before, only the shell got SIGTERM, which an interactive zsh ignores, so the shell, Claude, ssh and tmux clients kept running with no tab and held on to their pty (on one Mac: 47 Claude processes and 85 shells for 30 tabs). Now the tab's whole process tree gets SIGHUP and, 2 seconds later, SIGKILL for whatever ignored it. Quitting does the same for every tab, waiting up to a second. Daemons a tab started (a tmux server) are not in the tree and keep running.
 - Debug channel: `closeTab` closes the active tab (for the close test above).

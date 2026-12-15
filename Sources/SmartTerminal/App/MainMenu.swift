@@ -44,6 +44,8 @@ enum MainMenu {
             item("Reopen Closed Window", #selector(AppDelegate.reopenClosedWindow(_:)), "t", [.command, .shift]),
             item("Resume All Sessions", #selector(AppDelegate.resumeAllSessions(_:))),
             item("Resume Sessions When Opened", #selector(AppDelegate.toggleResumeOnOpen(_:))),
+            item("Unload Idle tmux Tabs After 2 Hours", #selector(AppDelegate.toggleUnloadIdleTabs(_:))),
+            item("End Leftover Processes…", #selector(AppDelegate.endLeftoverProcesses(_:))),
             .separator(),
             item("Import Tabs from Terminal.app…", #selector(AppDelegate.importFromTerminal(_:))),
             .separator(),

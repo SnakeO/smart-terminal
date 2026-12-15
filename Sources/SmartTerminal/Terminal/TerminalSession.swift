@@ -9,6 +9,8 @@ final class SmartTerminalView: LocalProcessTerminalView {
     /// Trackpad pinch: the font size it asks for (SessionRegistry applies it to every tab).
     var onPinch: ((CGFloat) -> Void)?
     var currentFontSize: (() -> CGFloat)?
+    /// The view was put in a window or taken out (its tab shown or hidden).
+    var onWindowChange: (() -> Void)?
 
     private var pinchStart: CGFloat = 0
     private var pinchScale: CGFloat = 1
@@ -36,6 +38,7 @@ final class SmartTerminalView: LocalProcessTerminalView {
         super.viewDidMoveToWindow()
         let bg = nativeBackgroundColor
         nativeBackgroundColor = bg
+        onWindowChange?()
     }
 
     private var lastOutputSignal = Date.distantPast
@@ -109,6 +112,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     var onOutput: ((TerminalSession) -> Void)?
 
     private var pollTimer: Timer?
+    private var pollTicks = 0
+    /// When the tab was last hidden (its view left the window); nil while shown. A
+    /// session started without being shown (Resume All) counts as hidden from the start.
+    private(set) var hiddenSince: Date? = Date()
     private var reportedOnce = false
     private let shellPath: String
 
@@ -123,6 +130,25 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         view.onBell = { [weak self] in self.map { $0.onBell?($0) } }
         view.onOutput = { [weak self] in self.map { $0.onOutput?($0) } }
         tmux.onAnswer = { [weak self] in self?.poll() }
+        // Shown again: catch up at once instead of at the next background tick.
+        view.onWindowChange = { [weak self] in
+            guard let self else { return }
+            guard self.view.window != nil else { self.hiddenSince = self.hiddenSince ?? Date(); return }
+            self.hiddenSince = nil
+            self.poll()
+        }
+    }
+
+    /// A tab you can't see is looked at every `backgroundPollEvery` seconds instead of
+    /// every second: with many tabs open, each poll's libproc calls (and, in a tmux tab,
+    /// a `tmux list-clients` process) add up. Bells and output still arrive at once;
+    /// only cwd, title and Claude status lag by up to that long in a hidden tab.
+    static let backgroundPollEvery = 5
+
+    private func tick() {
+        pollTicks &+= 1
+        if view.window == nil, reportedOnce, pollTicks % Self.backgroundPollEvery != 0 { return }
+        poll()
     }
 
     var isZsh: Bool { (shellPath as NSString).lastPathComponent == "zsh" }
@@ -145,7 +171,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
                           currentDirectory: dir)
         isRunning = true
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+            MainActor.assumeIsolated { self?.tick() }
         }
         // Not synchronously: start() runs inside SwiftUI's updateNSView.
         DispatchQueue.main.async { [weak self] in self?.poll() }

@@ -614,6 +614,34 @@ final class AppModel {
 
     func resumeAll() { recoverableTabs.forEach(resumeAgent) }
 
+    /// Shell ▸ Unload Idle tmux Tabs (on by default): see IdleUnload.
+    static var unloadsIdleTabs: Bool {
+        get { UserDefaults.standard.object(forKey: "unloadIdleTabs") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "unloadIdleTabs") }
+    }
+    static let unloadAfter: TimeInterval = 2 * 3600
+
+    /// Run every few minutes: unloads tabs hidden for `unloadAfter` whose work lives in
+    /// tmux. The tab keeps its saved tmux (or ssh) reference and reattaches when opened.
+    func unloadIdleTabs(now: Date = Date()) {
+        guard Self.unloadsIdleTabs else { return }
+        for tabID in layout.windows.flatMap(\.tabs).map(\.id) {
+            guard let since = sessions.existing(tabID)?.hiddenSince,
+                  IdleUnload.shouldUnload(hiddenFor: now.timeIntervalSince(since), after: Self.unloadAfter,
+                                          inTmux: liveTmux[tabID] != nil || liveRemote[tabID] != nil,
+                                          agent: agents[tabID]?.status, wantsAttention: attention.contains(tabID))
+            else { continue }
+            DebugLog.write("unload idle \(tabID.uuidString.prefix(4))")
+            sessions.terminate(tabID) // callbacks go first, so the saved references stay
+            agents[tabID] = nil
+            liveTmux[tabID] = nil
+            liveRemote[tabID] = nil
+            tmuxAlive[tabID] = nil
+            titleBars[tabID] = nil
+            resumeLaunched.remove(tabID)
+        }
+    }
+
     /// Shell ▸ Resume Sessions When Opened (on by default): a tab with a saved session
     /// resumes when you first look at it. Off, it waits for its Resume bar.
     static var resumesOnOpen: Bool {

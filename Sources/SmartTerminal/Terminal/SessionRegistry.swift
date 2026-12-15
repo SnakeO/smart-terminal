@@ -48,6 +48,15 @@ final class SessionRegistry {
 
     func currentDirectory(of tabID: UUID) -> String? { sessions[tabID]?.currentDirectory }
 
+    /// The shells of open tabs (each leads its tab's session): what is not leftover.
+    var liveShellPids: Set<pid_t> { Set(sessions.values.filter(\.isRunning).map(\.shellPid).filter { $0 > 0 }) }
+
+    /// Processes from tabs that are gone (closed by a build that didn't end them, or
+    /// left by a crash), this instance's only. See ProcessReaper.leftovers.
+    func leftoverProcesses() -> [ProcessReaper.Target] {
+        ProcessReaper.leftovers(marker: ("SMART_TERMINAL_GATE", AgentGate.infoFile.path), liveShells: liveShellPids)
+    }
+
     func runningCommand(of tabID: UUID) -> String? { sessions[tabID]?.runningCommand }
 
     func terminate(_ tabID: UUID) {

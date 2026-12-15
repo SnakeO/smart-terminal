@@ -23,6 +23,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         debug = DebugChannel(model: model, app: self)
         #endif
         NSApp.activate()
+        // After the restored front tabs have started their shells.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.offerToEndLeftovers(quietIfNone: true) }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.unloadIdleTabs() }
+        }
+    }
+
+    private var idleTimer: Timer?
+    @objc func toggleUnloadIdleTabs(_ sender: Any?) { AppModel.unloadsIdleTabs.toggle() }
+
+    @objc func endLeftoverProcesses(_ sender: Any?) { offerToEndLeftovers(quietIfNone: false) }
+
+    /// Lists processes from tabs that no longer exist and offers to end them (SIGHUP,
+    /// then SIGKILL). At launch it only speaks up when it finds some.
+    func offerToEndLeftovers(quietIfNone: Bool) {
+        let found = model.sessions.leftoverProcesses()
+        let alert = NSAlert()
+        guard !found.isEmpty else {
+            if quietIfNone { return }
+            alert.messageText = "No leftover processes"
+            alert.informativeText = "Everything running belongs to an open tab."
+            alert.runModal()
+            return
+        }
+        let names = Dictionary(grouping: found) { ProcessReaper.name(of: $0.pid) ?? "?" }
+            .map { "\($0.value.count) × \($0.key)" }.sorted().joined(separator: ", ")
+        alert.messageText = "\(found.count) processes from closed tabs are still running"
+        alert.informativeText = "\(names). They belong to no tab and can't be reached from here. Saved Claude sessions can still be resumed later."
+        alert.addButton(withTitle: "End Them")
+        alert.addButton(withTitle: "Keep")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        ProcessReaper.hangUp(found, grace: 2, wait: false)
     }
 
     /// Coming back to the app counts as seeing the front tab of the key window.
@@ -97,7 +129,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc func reopenClosedWindow(_ sender: Any?) { model.reopenClosedWindow() }
 
-    @objc func resumeAllSessions(_ sender: Any?) { model.resumeAll() }
+    /// Resuming starts every saved Claude (and tmux/ssh reattach) at once, each with
+    /// its own MCP servers; more than a few asks first. Tabs resume one by one when
+    /// opened anyway.
+    @objc func resumeAllSessions(_ sender: Any?) {
+        let count = model.recoverableTabs.count
+        if count > Self.resumeAllAskAbove {
+            let alert = NSAlert()
+            alert.messageText = "Resume \(count) sessions now?"
+            alert.informativeText = "Each one starts right away, with its own Claude and MCP servers. Without this, a tab resumes when you open it."
+            alert.addButton(withTitle: "Resume \(count)")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        model.resumeAll()
+    }
+
+    static let resumeAllAskAbove = 3
     @objc func toggleResumeOnOpen(_ sender: Any?) { AppModel.resumesOnOpen.toggle() }
 
     static let repoURL = URL(string: "https://github.com/pluginslab/smart-terminal")!
@@ -282,6 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return model.canReopenClosedWindow
         case #selector(toggleResumeOnOpen(_:)):
             item.state = AppModel.resumesOnOpen ? .on : .off
+            return true
+        case #selector(toggleUnloadIdleTabs(_:)):
+            item.state = AppModel.unloadsIdleTabs ? .on : .off
             return true
         case #selector(resumeAllSessions(_:)):
             return !model.recoverableTabs.isEmpty

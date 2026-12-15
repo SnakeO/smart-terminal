@@ -55,6 +55,7 @@ final class PadModel {
         ishInstalled = UIApplication.shared.canOpenURL(URL(string: "ishplus://")!)
         host.connect()
         if ishInstalled, ishConfigured { ish.connect() }
+        startPaneSweeper()
         // iSH+'s Linux comes and goes (started later, switched to another distribution,
         // paused in the background): look for it again every few seconds.
         guard ishWatcher == nil else { return }
@@ -67,6 +68,26 @@ final class PadModel {
         }
     }
     private var ishWatcher: Task<Void, Never>?
+
+    /// Lets go of panes not shown for half an hour (see IdlePanes); they reattach when picked.
+    private func startPaneSweeper() {
+        guard paneSweeper == nil else { return }
+        paneSweeper = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                self?.releaseIdlePanes()
+            }
+        }
+    }
+    private var paneSweeper: Task<Void, Never>?
+    private var paneLastShown: [String: Date] = [:]
+
+    func releaseIdlePanes(now: Date = Date()) {
+        for name in IdlePanes.sweep(open: Set(panes.keys), lastShown: &paneLastShown, selected: selected, now: now) {
+            panes[name]?.detach()
+            panes[name] = nil
+        }
+    }
 
     func setIshUser(_ user: String) {
         let u = user.trimmingCharacters(in: .whitespaces)

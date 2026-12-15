@@ -63,6 +63,9 @@ final class DebugChannel {
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
         case "closeTab":
             if let t = activeTab { model.closeTab(t.id) }
+        case "unloadIdle":
+            // Pretends `a1` seconds have passed (default 3 h) and runs the idle unload.
+            model.unloadIdleTabs(now: Date().addingTimeInterval(Double(a1) ?? 3 * 3600))
         case "newTabInGroup":
             if let g = activeTab?.groupID { model.newTab(inGroup: g) }
         case "sidebar":
