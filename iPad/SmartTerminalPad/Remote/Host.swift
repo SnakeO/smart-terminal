@@ -209,7 +209,8 @@ final class Host {
     }
 
     func kill(_ session: String) async {
-        _ = await run("tmux kill-session -t \(Self.quote("=" + tmuxName(session)))")
+        // Also ends pane processes that ignore the hangup (TmuxKill).
+        _ = await run(TmuxKill.command(session: tmuxName(session)))
         await refresh()
     }
 

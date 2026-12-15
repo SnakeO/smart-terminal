@@ -143,7 +143,10 @@ class Host(private val context: Context, val address: String, val user: String, 
     }
 
     fun newSession(name: String, then: () -> Unit) = runThenRefresh("tmux new-session -d -s ${quote(name)}", then)
-    fun kill(session: String) = runThenRefresh("tmux kill-session -t ${quote("=$session")}")
+    /** Kills the session, then SIGKILLs anything from its panes still up 2 s later
+     *  (a plain kill-session only sends SIGHUP, which Claude can ignore). Same script
+     *  as TmuxKill in SmartTerminalCore (iPad/iPhone); keep the two in step. */
+    fun kill(session: String) = runThenRefresh("sh -c ${quote(KILL_SCRIPT)} sh ${quote(session)}")
 
     // MARK: status
 
@@ -224,6 +227,16 @@ class Host(private val context: Context, val address: String, val user: String, 
             for f in "${'$'}HOME"/.claude/sessions/*.json; do [ -f "${'$'}f" ] && cat "${'$'}f" && echo; done
             true
         """.trimIndent()
+
+        private val KILL_SCRIPT = """
+s=${'$'}1
+tab=${'$'}(cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^\([0-9]*\) (.*) /\1 /')
+all=""; new=${'$'}(tmux list-panes -s -t "=${'$'}s" -F '#{pane_pid}' 2>/dev/null | tr '\n' ' ')
+while [ -n "${'$'}{new# }" ]; do all="${'$'}all ${'$'}new"; new=${'$'}(printf '%s\n' "${'$'}tab" | awk -v l=" ${'$'}new " 'index(l, " " ${'$'}3 " ") {print ${'$'}1}' | tr '\n' ' '); done
+pins=${'$'}(printf '%s\n' "${'$'}tab" | awk -v l=" ${'$'}all " 'index(l, " " ${'$'}1 " ") {print ${'$'}1 ":" ${'$'}21}' | tr '\n' ' ')
+tmux kill-session -t "=${'$'}s"
+[ -n "${'$'}{pins# }" ] && (trap '' HUP; sleep 2; for p in ${'$'}pins; do st=${'$'}(sed 's/^[0-9]* (.*) //' /proc/${'$'}{p%%:*}/stat 2>/dev/null | awk '{print ${'$'}20}'); [ "${'$'}{p%%:*}:${'$'}st" = "${'$'}p" ] && kill -9 "${'$'}{p%%:*}"; done) </dev/null >/dev/null 2>&1 &
+"""
 
         fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 

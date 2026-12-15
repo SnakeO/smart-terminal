@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2] - 2026-12-15
+- Closing a tab or window now ends everything running in it. Before, only the shell got SIGTERM, which an interactive zsh ignores, so the shell, Claude, ssh and tmux clients kept running with no tab and held on to their pty (on one Mac: 47 Claude processes and 85 shells for 30 tabs). Now the tab's whole process tree gets SIGHUP and, 2 seconds later, SIGKILL for whatever ignored it. Quitting does the same for every tab, waiting up to a second. Daemons a tab started (a tmux server) are not in the tree and keep running.
+- Debug channel: `closeTab` closes the active tab (for the close test above).
+
+## [iPad 0.5.2] - 2026-12-15
+- iPad/iPhone: closing a session also ends what ran in it. `tmux kill-session` only sends SIGHUP, so a program that ignored it (Claude at times) kept running on the host with no session; anything from the session's panes still up 2 seconds later is now killed. Android gets the same change in its next release.
+
 ## [iPad 0.5.1] - 2026-11-17
 - iPad/iPhone: closing the session in front selects the one above it (the one below when it was the first) instead of leaving nothing selected.
 - iPad/iPhone: only the key bar's keyboard button raises the on-screen keyboard. A tap on the terminal never does, nor does focus coming back after an alert, a sheet or returning to the app; long-press still focuses for copy and paste.

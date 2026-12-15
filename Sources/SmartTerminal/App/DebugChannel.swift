@@ -61,6 +61,8 @@ final class DebugChannel {
             AppLock.shared.lock()
         case "newTab":
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
+        case "closeTab":
+            if let t = activeTab { model.closeTab(t.id) }
         case "newTabInGroup":
             if let g = activeTab?.groupID { model.newTab(inGroup: g) }
         case "sidebar":

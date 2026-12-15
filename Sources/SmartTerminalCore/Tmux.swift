@@ -199,3 +199,31 @@ public struct RemoteSessionRef: Codable, Hashable, Sendable {
         return words[i + 1]
     }
 }
+
+/// Closing a session from the iPad, iPhone or Android app: `tmux kill-session` alone
+/// only sends SIGHUP to each pane, and a program that ignores it (Claude does at
+/// times) lives on with no session. This kills the session the same way, then
+/// SIGKILLs anything from its panes' process trees still running 2 seconds later,
+/// in the background so the call returns at once. Each pid is pinned by its start
+/// time, so a recycled pid is never hit. Linux (/proc); with no /proc (iSH without
+/// it) it is a plain kill-session. Android's Host.kt carries the same script.
+public enum TmuxKill {
+    static let script = #"""
+    s=$1
+    tab=$(cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^\([0-9]*\) (.*) /\1 /')
+    all=""; new=$(tmux list-panes -s -t "=$s" -F '#{pane_pid}' 2>/dev/null | tr '\n' ' ')
+    while [ -n "${new# }" ]; do all="$all $new"; new=$(printf '%s\n' "$tab" | awk -v l=" $new " 'index(l, " " $3 " ") {print $1}' | tr '\n' ' '); done
+    pins=$(printf '%s\n' "$tab" | awk -v l=" $all " 'index(l, " " $1 " ") {print $1 ":" $21}' | tr '\n' ' ')
+    tmux kill-session -t "=$s"
+    [ -n "${pins# }" ] && (trap '' HUP; sleep 2; for p in $pins; do st=$(sed 's/^[0-9]* (.*) //' /proc/${p%%:*}/stat 2>/dev/null | awk '{print $20}'); [ "${p%%:*}:$st" = "$p" ] && kill -9 "${p%%:*}"; done) </dev/null >/dev/null 2>&1 &
+    """#
+
+    /// The command line to run over ssh for tmux session `name` (the full tmux name).
+    public static func command(session name: String) -> String { command(session: name, script: script) }
+
+    static func command(session name: String, script: String) -> String {
+        "sh -c \(quote(script)) sh \(quote(name))"
+    }
+
+    static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+}

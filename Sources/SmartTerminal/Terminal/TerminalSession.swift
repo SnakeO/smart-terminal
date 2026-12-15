@@ -151,17 +151,33 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         DispatchQueue.main.async { [weak self] in self?.poll() }
     }
 
-    /// Kills the shell. Callbacks are dropped first: an exit we caused must not
+    /// Ends the shell and everything running in it (Claude, ssh, a tmux client), and
+    /// returns those processes. Callbacks are dropped first: an exit we caused must not
     /// feed back into the model (e.g. closing tabs while the app quits).
-    func terminate() {
+    ///
+    /// With `reap`, the processes get SIGHUP now and SIGKILL after a grace period.
+    /// Without, the caller does that (the app quit reaps every tab in one pass).
+    /// SwiftTerm's own terminate only sends SIGTERM to the shell, which an interactive
+    /// zsh ignores: closed tabs used to leave their shell and Claude running.
+    @discardableResult
+    func terminate(reap: Bool = true) -> [ProcessReaper.Target] {
         onExit = nil
         onChange = nil
         onTerminalTitle = nil
         pollTimer?.invalidate()
         pollTimer = nil
-        if isRunning { view.terminate() }
+        var doomed: [ProcessReaper.Target] = []
+        if isRunning {
+            doomed = ProcessReaper.tree(of: shellPid)
+            view.terminate()
+        }
         isRunning = false
+        if reap { ProcessReaper.hangUp(doomed, grace: Self.reapGrace, wait: false) }
+        return doomed
     }
+
+    /// How long a closed tab's processes get to exit on SIGHUP before SIGKILL.
+    static let reapGrace: TimeInterval = 2
 
     var shellPid: pid_t { view.process?.shellPid ?? 0 }
 

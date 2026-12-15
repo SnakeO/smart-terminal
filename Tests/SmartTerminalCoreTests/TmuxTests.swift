@@ -99,3 +99,31 @@ import Testing
         #expect(TmuxSessionRef(session: "w", socketArgs: ["-S", "/tmp/s/sock"]).matches(socketPath: "/private/tmp/s/sock", session: "w"))
     }
 }
+
+#if os(macOS)
+@Suite struct TmuxKillTests {
+    private func sh(_ command: String) throws -> String {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", command]
+        p.standardOutput = out
+        try p.run(); p.waitUntilExit()
+        return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    }
+
+    /// The remote shell must get the session name back verbatim, quotes and all.
+    @Test func sessionNameSurvivesQuoting() throws {
+        for name in ["android-3", "it's mine", "a b", #"x"y$z"#] {
+            #expect(try sh(TmuxKill.command(session: name, script: #"printf '%s' "$1""#)) == name)
+        }
+    }
+
+    /// The real script parses as sh and carries the session as $1.
+    @Test func realScriptIsValidShell() throws {
+        let cmd = TmuxKill.command(session: "it's")
+        #expect(cmd.hasPrefix("sh -c '"))
+        #expect(cmd.hasSuffix(#" sh 'it'\''s'"#))
+        #expect(try sh("sh -n -c " + TmuxKill.quote(TmuxKill.script) + " && echo ok") == "ok\n")
+    }
+}
+#endif

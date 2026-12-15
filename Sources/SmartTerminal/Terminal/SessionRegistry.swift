@@ -1,4 +1,5 @@
 import AppKit
+import SmartTerminalCore
 
 /// Owns every live TerminalSession, keyed by tab id. Sessions are created
 /// lazily the first time a tab is shown, so a restored layout with many tabs
@@ -55,8 +56,13 @@ final class SessionRegistry {
         s.view.removeFromSuperview()
     }
 
+    /// App quit: every tab's processes get SIGHUP together, then SIGKILL for whatever
+    /// is still up after a second. Blocks, so nothing outlives the app.
     func terminateAll() {
-        sessions.keys.forEach(terminate)
+        let doomed = sessions.values.flatMap { $0.terminate(reap: false) }
+        sessions.values.forEach { $0.view.removeFromSuperview() }
+        sessions.removeAll()
+        ProcessReaper.hangUp(doomed, grace: 1, wait: true)
     }
 
     // MARK: - Font
