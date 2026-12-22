@@ -13,6 +13,26 @@ public protocol KeyValueCloud: AnyObject {
     var onChange: (() -> Void)? { get set }
 }
 
+/// Where the Mac's own tmux sessions can be reached over ssh. The Mac puts it in the
+/// cloud, so the iPhone and iPad find it without being set up.
+public struct MacAddress: Codable, Equatable, Sendable {
+    static let key = "mac.address"
+    public var host: String
+    public var user: String
+    public init(host: String, user: String) { self.host = host; self.user = user }
+
+    /// This Mac's name on the tailnet, from `tailscale status --json`.
+    public static func tailnetName(_ status: String) -> String? {
+        struct Status: Decodable {
+            struct Node: Decodable { var DNSName: String? }
+            var `Self`: Node?
+        }
+        let s = try? JSONDecoder().decode(Status.self, from: Data(status.utf8))
+        let name = s?.`Self`?.DNSName?.trimmingCharacters(in: ["."]) ?? ""
+        return name.isEmpty ? nil : name
+    }
+}
+
 /// How a snapshot is laid out in the cloud: a key per group and per session, so two
 /// devices changing different ones at once don't overwrite each other.
 enum GroupRecords {
@@ -20,6 +40,8 @@ enum GroupRecords {
     /// hasn't been downloaded yet, or belongs to another iCloud account.
     static let marker = "groups.v"
     static let order = "groups.order"
+    /// The rows' order, all in one value: it only makes sense whole.
+    static let arranged = "groups.arranged"
     private static let group = "groups.g."
     private static let session = "groups.s."
 
@@ -27,6 +49,7 @@ enum GroupRecords {
 
     static func encode(_ s: GroupSnapshot) -> [String: String] {
         var out = [marker: "1", order: s.order.map(\.uuidString).joined(separator: ",")]
+        if !s.arranged.isEmpty { out[arranged] = json(s.arranged) }
         for (id, g) in s.groups { out[group + id.uuidString] = json(g) }
         for (name, id) in s.sessions { out[session + key(name)] = json(Membership(session: name, group: id)) }
         return out
@@ -45,7 +68,8 @@ enum GroupRecords {
             }
         }
         return GroupSnapshot(groups: groups, order: (values[order] ?? "").split(separator: ",").compactMap { UUID(uuidString: String($0)) },
-                             sessions: sessions)
+                             sessions: sessions,
+                             arranged: values[arranged].flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? [])
     }
 
     static func isOurs(_ key: String) -> Bool { key.hasPrefix("groups.") }
@@ -85,6 +109,16 @@ public final class GroupSync {
 
     /// Asks iCloud for the latest; `onChange` follows if there is anything new.
     public func refresh() { cloud.synchronize() }
+
+    /// The Mac's address, as it last shared it.
+    public var macAddress: MacAddress? {
+        get { cloud.values[MacAddress.key].flatMap { try? JSONDecoder().decode(MacAddress.self, from: Data($0.utf8)) } }
+        set {
+            guard let newValue, newValue != macAddress, let d = try? JSONEncoder().encode(newValue) else { return }
+            cloud.set(String(decoding: d, as: UTF8.self), forKey: MacAddress.key)
+            cloud.synchronize()
+        }
+    }
 
     public func sync(_ local: GroupSnapshot) -> GroupMerge.Result {
         let values = cloud.values.filter { GroupRecords.isOurs($0.key) }

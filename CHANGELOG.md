@@ -1,11 +1,29 @@
 # Changelog
 
+## [0.21.3] - 2026-12-22
+- Shares this Mac's tailnet name and user name with your iPhone and iPad over iCloud, so they find its tmux sessions without being set up.
+
+## [iPad 0.9.1] - 2026-12-22
+- iPad/iPhone: the MacBook's address comes from the Mac app (0.21.3) over iCloud. Without it, only supermaschine is listed.
+- iPad/iPhone: fixed dragging sessions and groups: they move to where they are dropped, and a lifted row no longer has a black background. A session can still be dropped on a group.
+
+## [0.21.2] - 2026-12-22
+- Fixed: after a restart, a tab that once ran a local tmux session and now belongs to one on supermaschine was shared as the local one, so its place in the order didn't reach the iPhone and iPad.
+
+## [0.21.1] - 2026-12-22
+- The group of a tab in tmux on this Mac is shared too, for the iPhone and iPad (0.9.0), which now list those sessions. Local tabs outside tmux stay on the Mac.
+- Sessions have one order, the same on the Mac, iPhone and iPad. Drag a row in the columns layout, opened or not, to put it anywhere in its list; sessions that aren't open sit between the tabs instead of after them, and opening one leaves it where it is. All Sessions goes by group, in the groups' order, with Ungrouped last.
+
 ## [0.21.0] - 2026-12-22
 - Stray is gone: a session on supermaschine that is in no group is in Ungrouped, whether or not a tab is open on it. Sessions that aren't open are listed (dimmer) after the tabs, in their own group, in Ungrouped and in All Sessions. Click one to open it; drag it to a group, or use its menu, to file it without opening it.
 - Groups are shared with the iPhone and iPad over iCloud: names, colours, order, and which supermaschine session is in which. Local tabs stay on the Mac; their groups show elsewhere without them. Changes made on two devices at once are combined, and groups with the same name become one on the first sync. Needs a build signed with an iCloud profile (`scripts/icloud-profile.sh`).
 - A group stays when its last tab closes or leaves; Ungroup removes it, on every device. Closing a tab leaves its supermaschine session in its group. Close Group also removes the group when no session is left in it.
 - Right-click a supermaschine session, open or not, for Close tmux Session… (asks first; ends it and what runs in it, and closes its tab). On an open one, Disconnect closes the tab and leaves the session running.
 - ⌘1–9 in the columns layout count groups as the list shows them, including ones without a tab.
+
+## [iPad 0.9.0] - 2026-12-22
+- iPad/iPhone: the MacBook's own tmux sessions are listed too, in the groups they have on the Mac (from 0.21.1), while it is awake and on the tailnet. Its Remote Login has to be on, with this device's key in `~/.ssh/authorized_keys` there. Tap + for a session on supermaschine, hold it (or ⌥⌘T) for one on the MacBook.
+- iPad/iPhone: sessions and groups can be put in order: drag them, or hold one for Move Up and Move Down. The order is shared with the Mac.
 
 ## [iPad 0.8.0] - 2026-12-22
 - iPad/iPhone: iSH+ is no longer supported as a second host. supermaschine is the only one again: no iSH+ badge or setup, and + starts a session there straight away. Groups and names kept for iSH+ sessions are dropped; nothing changes inside iSH+ itself.

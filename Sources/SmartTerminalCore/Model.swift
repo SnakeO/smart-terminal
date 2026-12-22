@@ -77,6 +77,9 @@ public enum DropTarget: Hashable, Sendable {
     case beforeGroup(UUID)
     /// Ungrouped, right after this group's last tab.
     case afterGroup(UUID)
+    /// In the columns' list, next to a session no tab shows; joins its group (or none).
+    case beforeSession(String)
+    case afterSession(String)
     /// Ungrouped, at the end of the strip.
     case end
 }

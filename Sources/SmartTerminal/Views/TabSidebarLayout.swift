@@ -465,30 +465,26 @@ private struct SessionList: View {
 
     var body: some View {
         let window = model.window(windowID)
-        let tabs = (window?.tabs ?? []).filter(category.contains)
-        let unopened = model.unopenedSessions(in: category, window: windowID)
+        let rows = model.rows(in: category, window: windowID)
         // A plain stack, not a List: List's own click handling fought the rows'
         // drag and hover handlers, so a click only selected when it landed just right.
         VStack(spacing: 0) {
-            header(count: tabs.count + unopened.count)
+            header(count: rows.count)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(tabs.enumerated()), id: \.element.id) { i, tab in
-                        let active = window?.activeTabID == tab.id
-                        SessionRow(windowID: windowID, tab: tab,
-                                   group: category == .all ? tab.groupID.flatMap { window?.group($0) } : nil,
-                                   isActive: active, model: model)
-                        // Mail's hairlines between rows, left out next to the selection.
-                        let last = i + 1 == tabs.count
-                        if !active, last ? !unopened.isEmpty : window?.activeTabID != tabs[i + 1].id {
-                            Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                        switch row {
+                        case .tab(let tab):
+                            SessionRow(windowID: windowID, tab: tab,
+                                       group: category == .all ? tab.groupID.flatMap { window?.group($0) } : nil,
+                                       isActive: window?.activeTabID == tab.id, model: model)
+                        case .unopened(let session):
+                            UnopenedRow(windowID: windowID, session: session,
+                                        group: category == .all ? model.shared.group(of: session.name).flatMap(model.group) : nil,
+                                        model: model)
                         }
-                    }
-                    ForEach(Array(unopened.enumerated()), id: \.element.id) { i, session in
-                        UnopenedRow(windowID: windowID, session: session,
-                                    group: category == .all ? model.shared.group(of: session.name).flatMap(model.group) : nil,
-                                    model: model)
-                        if i + 1 < unopened.count {
+                        // Mail's hairlines between rows, left out next to the selection.
+                        if i + 1 < rows.count, let active = window?.activeTabID, row.tabID != active, rows[i + 1].tabID != active {
                             Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
                         }
                     }
@@ -790,6 +786,8 @@ private struct UnopenedRow: View {
             Divider()
             Button("Close tmux Session…", role: .destructive) { model.requestKillSession(session.name) }
         }
+        .overlay(alignment: .top) { if hint == .beforeSession(session.name) { dropLine.offset(y: -2) } }
+        .overlay(alignment: .bottom) { if hint == .afterSession(session.name) { dropLine.offset(y: 2) } }
         .onDrag {
             model.beginDrag(.session(session.name))
             return NSItemProvider(item: session.name as NSString, typeIdentifier: UTType.smartTerminalTab.identifier)
@@ -798,6 +796,18 @@ private struct UnopenedRow: View {
                 .frame(height: 26)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
         }
+        .onDrop(of: [.smartTerminalTab],
+                delegate: StripDropDelegate(windowID: windowID, model: model) { point in
+                    point.y < 24 ? .beforeSession(session.name) : .afterSession(session.name)
+                })
+    }
+
+    private var hint: DropTarget? {
+        model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
+    }
+
+    private var dropLine: some View {
+        Capsule().fill(group?.color.color ?? .accentColor).frame(height: 3)
     }
 }
 

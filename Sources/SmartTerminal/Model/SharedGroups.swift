@@ -2,6 +2,16 @@ import AppKit
 import Security
 import SmartTerminalCore
 
+extension DropTarget {
+    /// The unopened session this is next to.
+    var session: String? {
+        switch self {
+        case .beforeSession(let s), .afterSession(let s): s
+        default: nil
+        }
+    }
+}
+
 /// The groups as every device sees them (iCloud), and supermaschine's sessions in them.
 /// The windows hold the tabs and their groups; `shared` also has the groups no tab is
 /// in and the group of each session that isn't open. See GroupTracker for how a change
@@ -35,6 +45,60 @@ extension AppModel {
             case .group(let id): g == id
             }
         }
+    }
+
+    // MARK: - Order
+
+    /// A row of the session list: a tab, or a session no tab shows.
+    enum SessionListRow: Identifiable {
+        case tab(TerminalTab), unopened(RemoteTmuxSession)
+        var id: String {
+            switch self {
+            case .tab(let t): t.id.uuidString
+            case .unopened(let s): "session:" + s.name
+            }
+        }
+        var tabID: UUID? { if case .tab(let t) = self { t.id } else { nil } }
+    }
+
+    /// The rows of a list in the order every device shows them.
+    func rows(in category: TabCategory, window windowID: UUID) -> [SessionListRow] {
+        let tabs = (window(windowID)?.tabs ?? []).filter(category.contains)
+        let all = tabs.map(SessionListRow.tab) + unopenedSessions(in: category, window: windowID).map(SessionListRow.unopened)
+        return shared.sorted(all, key: rowKey, group: category == .all ? { row in
+            switch row {
+            case .tab(let t): t.groupID
+            case .unopened(let s): self.shared.group(of: s.name)
+            }
+        } : nil)
+    }
+
+    private func rowKey(_ row: SessionListRow) -> String {
+        switch row {
+        case .tab(let t): HostSessions.rowKey(of: t, live: liveRemote)
+        case .unopened(let s): s.name
+        }
+    }
+
+    /// After a drop next to a row: gives what was dropped that place in the shared order.
+    func placeRow(of payload: DragPayload, at target: DropTarget) {
+        func key(_ id: UUID) -> String? { layout.windowID(containingTab: id).flatMap { window($0)?.tab(id) }.map { HostSessions.rowKey(of: $0, live: liveRemote) } }
+        let row: String? = switch payload {
+        case .tab(let t): key(t)
+        case .session(let s): s
+        case .group: nil
+        }
+        let (other, before): (String?, Bool) = switch target {
+        case .beforeTab(let t): (key(t), true)
+        case .afterTab(let t): (key(t), false)
+        case .beforeSession(let s): (s, true)
+        case .afterSession(let s): (s, false)
+        case .intoGroup, .beforeGroup, .afterGroup, .end: (nil, false)
+        }
+        guard let row, let other else { return }
+        let every = layout.windows.flatMap(\.tabs).map { HostSessions.rowKey(of: $0, live: liveRemote) } + host.sessions.map(\.name)
+        changeShared { $0.place(row, before: before, other, among: Array(Set(every))) }
+        mutate { $0.arrangeTabs(by: shared, live: liveRemote) }
     }
 
     // MARK: - Sessions
@@ -117,6 +181,19 @@ extension AppModel {
             MainActor.assumeIsolated { self?.groupSync?.refresh() }
         }
         syncGroups()
+        shareAddress()
+    }
+
+    /// Tells the iPhone and iPad where this Mac's tmux sessions are (its Remote Login).
+    private func shareAddress() {
+        let app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+        guard let tailscale = Shell.which("tailscale") ?? (FileManager.default.isExecutableFile(atPath: app) ? app : nil) else { return }
+        Shell.queue.async {
+            guard let name = Shell.run(tailscale, ["status", "--json", "--peers=false"]).flatMap(MacAddress.tailnetName) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.groupSync?.macAddress = MacAddress(host: name, user: NSUserName()) }
+            }
+        }
     }
 
     private static func cloud() -> KeyValueCloud? {

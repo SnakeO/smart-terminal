@@ -214,6 +214,24 @@ final class DebugChannel {
             // moveSession <session> <group>. Only notes it; nothing is opened.
             guard let w = keyWindowID else { return }
             model.performDrop(.session(a1), into: w, at: model.displayedGroups(in: w).first { $0.name == a2 }.map { .intoGroup($0.id) } ?? .end)
+        case "placeSession":
+            // Drops a session of supermaschine's right before another: placeSession <session> <other>.
+            guard let w = keyWindowID else { return }
+            let target = model.tab(showing: a2).map { DropTarget.beforeTab($0.1) } ?? .beforeSession(a2)
+            model.performDrop(model.tab(showing: a1).map { .tab($0.1) } ?? .session(a1), into: w, at: target)
+        case "dumpRows":
+            // The session list as shown: dumpRows <file>, one category after the other.
+            guard let w = keyWindowID else { return }
+            let lists = [("All", TabCategory.all), ("Ungrouped", .ungrouped)] + model.displayedGroups(in: w).map { ($0.name, .group($0.id)) }
+            let text = lists.map { name, c in
+                "\(name): " + model.rows(in: c, window: w).map {
+                    switch $0 {
+                    case .tab(let t): "[" + HostSessions.rowKey(of: t, live: model.liveRemote) + "]"
+                    case .unopened(let s): s.name
+                    }
+                }.joined(separator: " ")
+            }.joined(separator: "\n")
+            try? text.write(toFile: a1, atomically: true, encoding: .utf8)
         case "openSession":
             // Clicks a session of supermaschine's in the list: attaches to it for real.
             if let w = keyWindowID { model.openSession(a1, in: w) }

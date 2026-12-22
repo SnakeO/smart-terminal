@@ -50,6 +50,34 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         #expect(GroupMerge.merge(base: base, local: moved, remote: base, preferLocal: false).snapshot.order == moved.order)
     }
 
+    @Test func rowOrder() throws {
+        var s = snap([(1, "A"), (2, "B")], ["a": 2, "b": 1])
+        // Never placed: by name; All Sessions by group, the ungrouped last.
+        #expect(s.sorted(["c", "b", "a"], key: { $0 }) == ["a", "b", "c"])
+        #expect(s.sorted(["c", "b", "a"], key: { $0 }, group: { s.group(of: $0) }) == ["b", "a", "c"])
+        s.place("c", before: true, "b", among: ["a", "b", "c"])
+        #expect(s.arranged == ["a", "c", "b"])
+        s.place("a", before: false, "b", among: ["a", "b", "c", "d"])
+        #expect(s.arranged == ["c", "b", "a", "d"])
+        // A file from before there was an order still loads.
+        let old = Data(#"{"groups":[],"order":[],"sessions":{}}"#.utf8)
+        #expect(try JSONDecoder().decode(GroupSnapshot.self, from: old).arranged.isEmpty)
+        #expect(GroupRecords.decode(GroupRecords.encode(s)) == s)
+    }
+
+    @Test func rowOrderFollowsWhoeverChangedIt() {
+        func merged(_ base: [String]?, _ local: [String], _ remote: [String]) -> [String] {
+            GroupMerge.merge(base: base.map { GroupSnapshot(arranged: $0) }, local: GroupSnapshot(arranged: local),
+                             remote: GroupSnapshot(arranged: remote), preferLocal: true).snapshot.arranged
+        }
+        #expect(merged(["a", "b", "c"], ["a", "b", "c"], ["c", "a", "b"]) == ["c", "a", "b"])
+        #expect(merged(["a", "b", "c"], ["b", "a", "c"], ["a", "b", "c", "d"]) == ["b", "a", "c", "d"])
+        #expect(merged(["a", "b", "c"], ["a", "c"], ["c", "b", "a"]) == ["a", "c"]) // b was taken out here
+        #expect(merged(["a", "b"], ["a", "b"], []) == ["a", "b"]) // a version without an order wrote last
+        #expect(merged([], [], ["b", "a"]) == ["b", "a"])
+        #expect(merged(nil, ["a", "b"], ["b", "x"]) == ["a", "b", "x"])
+    }
+
     @Test func snapshotOrderAndMembership() {
         var s = snap([(1, "A"), (2, "B"), (3, "C")], ["a": 1, "gone": 9])
         #expect(s.group(of: "a") == id(1))
@@ -135,6 +163,25 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
     }
 }
 
+@MainActor @Suite struct MacAddressTests {
+    @Test func tailnetName() {
+        #expect(MacAddress.tailnetName(#"{"Self":{"DNSName":"my-mac.tail1234.ts.net."}}"#) == "my-mac.tail1234.ts.net")
+        #expect(MacAddress.tailnetName(#"{"Self":{"DNSName":""}}"#) == nil)
+        #expect(MacAddress.tailnetName("not running") == nil)
+    }
+
+    /// The address lives beside the groups and survives their syncing.
+    @Test func sharedBesideTheGroups() {
+        let cloud = FakeCloud()
+        let s = GroupSync(cloud: cloud, baseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                          preferLocal: true) {}
+        #expect(s.macAddress == nil)
+        s.macAddress = MacAddress(host: "my-mac", user: "me")
+        _ = s.sync(snap([(1, "Work")]))
+        #expect(s.macAddress == MacAddress(host: "my-mac", user: "me"))
+    }
+}
+
 @Suite struct GroupTrackerTests {
     private func tab(_ n: Int, _ session: String?, group: Int? = nil) -> TerminalTab {
         var t = TerminalTab(id: id(100 + n), groupID: group.map(id))
@@ -149,6 +196,8 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         let l = layout([tab(1, "a", group: 1), tab(2, nil, group: 1), tab(3, "b")], [(1, "Work")])
         var t = GroupTracker(), s = GroupSnapshot()
         t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged == ["a", "tab:" + id(102).uuidString, "b"])
+        s.arranged = []
         #expect(s == snap([(1, "Work")], ["a": 1]))
     }
 
@@ -164,7 +213,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         // Closing a's tab leaves a, and the now tabless group, where they are.
         l.windows[0].removeTab(id(101))
         t.absorb(l.windows, live: [:], into: &s)
-        #expect(s == snap([(1, "Work"), (2, "Empty")], ["a": 1, "b": 1]))
+        #expect(s.groups.count == 2 && s.sessions == ["a": id(1), "b": id(1)])
         // Dragging a tab does move its session.
         l.place(tab: id(103), in: TabGroup(id: id(2), name: "Empty", color: .blue), select: false)
         t.absorb(l.windows, live: [:], into: &s)
@@ -191,6 +240,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         var t = GroupTracker(), s = new
         t.settle(l.windows, live: [:])
         t.absorb(l.windows, live: [:], into: &s)
+        s.arranged = []
         #expect(s == new)
     }
 
@@ -203,6 +253,36 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         #expect(l.windows[0].tab(id(101))?.groupID == nil)
         #expect(l.windows[0].tab(id(102))?.groupID == id(3))
         #expect(l.windows[0].violations().isEmpty)
+    }
+
+    @Test func rowsKeepTheirPlace() {
+        var l = layout([tab(1, "a"), tab(2, nil), tab(3, "c")], [])
+        let shell = "tab:" + id(102).uuidString
+        var t = GroupTracker(), s = GroupSnapshot(arranged: ["c", "x", "a"])
+        // Rows with a place keep it; the shell comes after the tab before it.
+        t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged == ["c", "x", "a", shell])
+        // Opening a tab on x doesn't move x.
+        l.windows[0].addTab(tab(4, "x"), nextToActive: false)
+        t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged == ["c", "x", "a", shell])
+        // The tabs follow the lists' order.
+        l.arrangeTabs(by: s, live: [:])
+        #expect(l.windows[0].tabs.map(\.id) == [id(103), id(104), id(101), id(102)])
+        // The shell goes into tmux: same place, new name. Then its tab closes: the session stays.
+        l.windows[0].updateTab(id(102)) { $0.tmuxSession = TmuxSessionRef(session: "notes") }
+        t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged == ["c", "x", "a", "mac:notes"])
+        l.windows[0].removeTab(id(102))
+        t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged == ["c", "x", "a", "mac:notes"])
+        // A closed local tab is gone.
+        l.windows[0].addTab(tab(5, nil), nextToActive: false)
+        t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged.count == 5)
+        l.windows[0].removeTab(id(105))
+        t.absorb(l.windows, live: [:], into: &s)
+        #expect(s.arranged.count == 4)
     }
 
     @Test func placeAcrossWindows() {

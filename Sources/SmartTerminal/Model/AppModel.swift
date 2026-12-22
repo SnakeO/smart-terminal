@@ -509,7 +509,10 @@ final class AppModel {
         currentDrag = nil
         switch payload {
         case .tab(let id):
-            if case .intoGroup(let g) = target, layout.windowID(containingGroup: g) == nil {
+            if let s = target.session {
+                let group = shared.group(of: s).flatMap(group)
+                closeIfEmptied(mutateReturning { $0.place(tab: id, in: group, window: windowID, select: true) })
+            } else if case .intoGroup(let g) = target, layout.windowID(containingGroup: g) == nil {
                 guard let group = group(g) else { return }
                 closeIfEmptied(mutateReturning { $0.place(tab: id, in: group, window: windowID, select: true) })
             } else {
@@ -531,10 +534,12 @@ final class AppModel {
             let group: UUID? = switch target {
             case .intoGroup(let g): g
             case .beforeTab(let t), .afterTab(let t): window(windowID)?.tab(t)?.groupID
+            case .beforeSession(let s), .afterSession(let s): shared.group(of: s)
             case .beforeGroup, .afterGroup, .end: nil
             }
             moveSession(name, to: group)
         }
+        placeRow(of: payload, at: target)
         windows?.focusWindow(for: windowID)
     }
 

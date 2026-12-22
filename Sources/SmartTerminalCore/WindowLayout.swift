@@ -200,6 +200,16 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
 
     // MARK: - Moving
 
+    /// Reorders the tabs of each group (and those in none) within the places they hold.
+    mutating func arrange(_ sorted: ([TerminalTab]) -> [TerminalTab]) {
+        var out = tabs
+        for g in Set(tabs.map(\.groupID)) {
+            let slots = tabs.indices.filter { tabs[$0].groupID == g }
+            for (slot, tab) in zip(slots, sorted(slots.map { tabs[$0] })) { out[slot] = tab }
+        }
+        if out != tabs { tabs = out }
+    }
+
     /// Moves a tab within this window. No-op for targets referencing the tab itself.
     public mutating func move(tab id: UUID, to target: DropTarget) {
         if case .beforeTab(id) = target { return }
@@ -244,7 +254,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
             tab.groupID = nil
             let last = tabs.lastIndex { $0.groupID == g }
             tabs.insert(tab, at: last.map { $0 + 1 } ?? tabs.endIndex)
-        case .end:
+        case .end, .beforeSession, .afterSession:
             tab.groupID = nil
             tabs.append(tab)
         }
@@ -383,7 +393,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
             raw = tabs.firstIndex { $0.groupID == g } ?? tabs.endIndex
         case .afterGroup(let g):
             raw = tabs.lastIndex { $0.groupID == g }.map { $0 + 1 } ?? tabs.endIndex
-        case .end: raw = tabs.endIndex
+        case .end, .beforeSession, .afterSession: raw = tabs.endIndex
         }
         // Never split another group: snap back to its first tab.
         if raw > 0, raw < tabs.endIndex, let g = tabs[raw].groupID, tabs[raw - 1].groupID == g {

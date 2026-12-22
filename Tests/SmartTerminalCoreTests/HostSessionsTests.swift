@@ -53,6 +53,18 @@ import Testing
         #expect(HostSessions.attachRef("a b").arguments.last?.hasPrefix("tmux new-session -A -s 'a b' ") == true)
     }
 
+    /// A tab in tmux on the Mac has a shared name of its own; a host session comes first.
+    @Test func localTmuxHasASharedName() {
+        var tab = TerminalTab(autoTitle: "t", cwd: "/")
+        tab.tmuxSession = TmuxSessionRef(session: "notes")
+        #expect(HostSessions.sessions(of: tab, live: [:]) == ["mac:notes"])
+        tab.remoteSession = HostSessions.attachRef("old")
+        #expect(HostSessions.sessions(of: tab, live: [:]) == ["old", "mac:notes"])
+        #expect(HostSessions.sessions(of: tab, live: [tab.id: HostSessions.attachRef("now")]).first == "now")
+        tab.tmuxSession = TmuxSessionRef(session: "notes", socketArgs: ["-L", "work"])
+        #expect(HostSessions.sessions(of: tab, live: [:]) == ["old"])
+    }
+
     @Test func killArgumentsNameOneExactSession() {
         let args = HostSessions.killArguments("it's", controlPath: "/c/%C")
         #expect(args.contains("BatchMode=yes"))

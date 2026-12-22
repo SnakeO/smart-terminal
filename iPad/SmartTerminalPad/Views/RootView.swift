@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import SmartTerminalCore
 
 /// The Mac's Mail-style columns: groups | sessions | terminal.
@@ -84,39 +85,39 @@ private struct CategoryList: View {
     var body: some View {
         let all = model.sessions(in: .all)
         let ungrouped = model.sessions(in: .ungrouped)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 1) {
-                HostBadge(host: model.host)
-                    .padding(.horizontal, 8).padding(.bottom, 10)
+        // A List for its reordering: the only drag that starts on a row with a menu.
+        List {
+            Group {
+                ForEach(model.hosts, id: \.address) { h in
+                    HostBadge(host: h).padding(.horizontal, 8).padding(.bottom, 5)
+                }
                 CategoryRow(title: "All Sessions", icon: .symbol("rectangle.stack"), sessions: all,
                             selected: model.category == .all) { model.show(.all) }
+                    .padding(.top, 6)
                 Text("Groups")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 2)
-                ForEach(model.groups) { g in
-                    CategoryRow(title: model.groupTitle(g), icon: .color(g.color.color),
-                                sessions: model.sessions(in: .group(g.id)),
-                                selected: model.category == .group(g.id), dimmed: g.name.isEmpty) {
-                        model.show(.group(g.id))
-                    }
-                    .contextMenu { GroupMenu(model: model, group: g) }
-                    .dropDestination(for: String.self) { names, _ in
-                        names.forEach { model.move($0, to: g.id) }
-                        return true
-                    }
-                }
+                    .padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 3)
+                ForEach(model.groups) { row($0) }
+                    .onMove { from, to in if let i = from.first { model.moveGroup(at: i, to: to) } }
                 if !ungrouped.isEmpty {
                     CategoryRow(title: "Ungrouped", icon: .symbol("terminal"), sessions: ungrouped,
                                 selected: model.category == .ungrouped) { model.show(.ungrouped) }
                         .dropDestination(for: String.self) { names, _ in
-                            names.forEach { model.move($0, to: nil) }
-                            return true
+                            return withAnimation(.snappy) { model.drop(names, into: nil) }
                         }
                 }
             }
-            .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
+            .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Theme.side)  // Not clear: a lifted row would turn black.
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .padding(.horizontal, 1)  // As in SessionList: no dark strip behind a lifted row.
+        .environment(\.defaultMinListRowHeight, 0)
+        .contentMargins(.top, 14, for: .scrollContent)
+        .contentMargins(.bottom, 6, for: .scrollContent)
         .refreshable { await model.refresh() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
@@ -128,6 +129,20 @@ private struct CategoryList: View {
         }
         .background(Theme.side.ignoresSafeArea())
     }
+
+    private func row(_ g: TabGroup) -> some View {
+        CategoryRow(title: model.groupTitle(g), icon: .color(g.color.color),
+                    sessions: model.sessions(in: .group(g.id)),
+                    selected: model.category == .group(g.id), dimmed: g.name.isEmpty) {
+            model.show(.group(g.id))
+        }
+        .padding(.bottom, 1)
+        .draggable(GroupDrag(id: g.id))
+        .contextMenu { GroupMenu(model: model, group: g) }
+        .dropDestination(for: String.self) { names, _ in
+            return withAnimation(.snappy) { model.drop(names, into: g.id) }
+        }
+    }
 }
 
 /// Which host the sessions come from, and whether it's reachable.
@@ -136,7 +151,7 @@ private struct HostBadge: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "server.rack").foregroundStyle(.secondary)
+            Image(systemName: host.sleeps ? "laptopcomputer" : "server.rack").foregroundStyle(.secondary)
                 .frame(width: 18)
             Text(host.displayName).font(.callout.weight(.semibold)).lineLimit(1)
             Spacer()
@@ -145,7 +160,9 @@ private struct HostBadge: View {
     }
 
     private var color: Color {
-        switch host.state {
+        // Away or asleep is normal for the MacBook, not an error.
+        if host.sleeps, host.state != .connected { return .secondary.opacity(0.5) }
+        return switch host.state {
         case .connected: .green
         case .connecting: .yellow
         case .idle, .failed: .red
@@ -164,6 +181,10 @@ private struct GroupMenu: View {
                 Button(c.displayName) { model.updateGroup(group.id, color: c) }
             }
         }
+        Button("Move Up", systemImage: "arrow.up") { withAnimation(.snappy) { model.nudgeGroup(group.id, by: -1) } }
+            .disabled(model.groups.first?.id == group.id)
+        Button("Move Down", systemImage: "arrow.down") { withAnimation(.snappy) { model.nudgeGroup(group.id, by: 1) } }
+            .disabled(model.groups.last?.id == group.id)
         Button("Rename…") { model.renaming = "group:" + group.id.uuidString }
         Button("Ungroup", role: .destructive) { model.deleteGroup(group.id) }
     }
@@ -171,6 +192,12 @@ private struct GroupMenu: View {
 
 private enum CategoryIcon {
     case symbol(String), color(Color)
+}
+
+/// A group being dragged; its own type, so the rows that take sessions don't take it.
+private struct GroupDrag: Codable, Transferable {
+    let id: UUID
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: .data) }
 }
 
 private struct CategoryRow: View {
@@ -182,33 +209,33 @@ private struct CategoryRow: View {
     let select: () -> Void
 
     var body: some View {
-        Button(action: select) {
-            HStack(spacing: 8) {
-                switch icon {
-                case .symbol(let s): Image(systemName: s).foregroundStyle(.secondary).frame(width: 18)
-                case .color(let c): Circle().fill(c).frame(width: 11, height: 11).frame(width: 18)
-                }
-                Text(title).lineLimit(1).truncationMode(.tail)
-                    .foregroundStyle(dimmed ? .secondary : .primary)
-                Spacer(minLength: 4)
-                if sessions.contains(where: { $0.agent == .waiting }) {
-                    Circle().fill(Theme.claudeOrange).frame(width: 7, height: 7)
-                }
-                Text("\(sessions.count)")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            switch icon {
+            case .symbol(let s): Image(systemName: s).foregroundStyle(.secondary).frame(width: 18)
+            case .color(let c): Circle().fill(c).frame(width: 11, height: 11).frame(width: 18)
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? Theme.selectionSoft : .clear)
+            Text(title).lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(dimmed ? .secondary : .primary)
+            Spacer(minLength: 4)
+            if sessions.contains(where: { $0.agent == .waiting }) {
+                Circle().fill(Theme.claudeOrange).frame(width: 7, height: 7)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            Text("\(sessions.count)")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(selected ? Theme.selectionSoft : .clear)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .hoverEffect(.highlight)
+        // Not a Button: on one, a hold only opens the menu and the row can't be dragged.
+        .onTapGesture(perform: select)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 
@@ -259,14 +286,30 @@ private struct SessionList: View {
                     .keyboardShortcut("f", modifiers: [.shift, .command])
                     .accessibilityLabel(model.listsHidden ? "Keep Lists Beside the Terminal" : "Hide Lists")
                 }
-                Button { model.newSession() } label: {
+                // A tap: supermaschine. Held: choose the host.
+                Menu {
+                    ForEach(model.hosts, id: \.address) { h in
+                        Button { model.newSession(on: h) } label: {
+                            Label("New on \(h.displayName)", systemImage: h.sleeps ? "laptopcomputer" : "server.rack")
+                        }
+                        .disabled(h.state != .connected)
+                    }
+                } label: {
                     Image(systemName: "plus").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 32)
+                } primaryAction: {
+                    model.newSession()
                 }
+                .menuStyle(.button)
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .keyboardShortcut("t", modifiers: .command)
                 .accessibilityLabel("New Session")
+                .background {
+                    Button("") { model.newSession() }.keyboardShortcut("t", modifiers: .command).opacity(0)
+                    Button("") { if let mac = model.mac { model.newSession(on: mac) } }
+                        .keyboardShortcut("t", modifiers: [.option, .command]).opacity(0)
+                        .disabled(model.mac?.state != .connected)
+                }
             }
             .padding(.leading, 20).padding(.trailing, 12)
             .frame(height: 64)
@@ -282,16 +325,21 @@ private struct SessionList: View {
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
                         .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(Theme.list)  // Not clear: a lifted row would turn black.
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             // No .destructive role: that drops the row before the confirmation.
                             Button { closing = s } label: { Label("Close", systemImage: "xmark") }
                                 .tint(.red)
                         }
                 }
+                // With .draggable rows this is the one drop a List takes for them.
+                .onMove { from, to in from.first.map { model.drop(list[$0].name, at: to) } }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Off the column's edge, or the List runs on under the groups column beside it
+            // and a lifted row shows that part as a dark strip.
+            .padding(.horizontal, 1)
             .environment(\.defaultMinListRowHeight, 0)
             .contentMargins(.top, 4, for: .scrollContent)
             .contentMargins(.bottom, 8, for: .scrollContent)
@@ -304,7 +352,8 @@ private struct SessionList: View {
             Button("Close Session", role: .destructive) { model.close(s.name) }
             Button("Cancel", role: .cancel) {}
         } message: { s in
-            Text("This kills the tmux session \(s.name) on \(model.host.displayName). Whatever runs in it stops.")
+            let h = model.host(of: s.name)
+            Text("This kills the tmux session \(h.tmuxName(s.name)) on \(h.displayName). Whatever runs in it stops.")
         }
     }
 
@@ -354,7 +403,7 @@ private struct SessionRow: View {
                         .font(.caption)
                         .foregroundStyle(isActive ? AnyShapeStyle(onAccent.opacity(0.75)) : AnyShapeStyle(.secondary))
                 }
-                if let git = model.host.git[session.path] {
+                if let git = model.host(of: session.name).git[session.path] {
                     GitLine(status: git, folder: folder, onAccent: isActive)
                 } else {
                     Text(folder ?? " ")
@@ -388,6 +437,10 @@ private struct SessionRow: View {
                 }
                 if group != nil { Button("Remove from Group") { model.move(session.name, to: nil) } }
             }
+            Button("Move Up", systemImage: "arrow.up") { withAnimation(.snappy) { model.nudge(session.name, by: -1) } }
+                .disabled(model.neighbour(of: session.name, -1) == nil)
+            Button("Move Down", systemImage: "arrow.down") { withAnimation(.snappy) { model.nudge(session.name, by: 1) } }
+                .disabled(model.neighbour(of: session.name, 1) == nil)
             Divider()
             Button("Close Session…", role: .destructive) { onClose() }
         }
@@ -401,7 +454,8 @@ private struct SessionRow: View {
     }
 
     private var detail: String {
-        var parts = ["tmux \(session.name)"]
+        let h = model.host(of: session.name)
+        var parts = [(h.sleeps ? h.displayName + " · " : "") + "tmux \(h.tmuxName(session.name))"]
         if session.agent == nil, !["zsh", "bash", "sh", "ash", "fish"].contains(session.command) { parts.append(session.command) }
         if session.attachedClients > (model.selected == session.name ? 1 : 0) { parts.append("also open elsewhere") }
         return parts.joined(separator: " · ")

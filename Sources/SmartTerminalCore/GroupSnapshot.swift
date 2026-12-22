@@ -18,9 +18,50 @@ public struct GroupSnapshot: Codable, Equatable, Sendable {
     /// deliver the two apart. Read it through `group(of:)`.
     public var sessions: [String: UUID]
 
-    public init(groups: [UUID: Group] = [:], order: [UUID] = [], sessions: [String: UUID] = [:]) {
-        self.groups = groups; self.order = order; self.sessions = sessions
+    /// The lists' rows in the order you put them: session names, and "tab:<id>" for a
+    /// Mac's local tabs, so those keep their place between them. One order for all
+    /// groups; each list shows its part of it. Rows never placed aren't in here.
+    public var arranged: [String]
+
+    public init(groups: [UUID: Group] = [:], order: [UUID] = [], sessions: [String: UUID] = [:], arranged: [String] = []) {
+        self.groups = groups; self.order = order; self.sessions = sessions; self.arranged = arranged
         tidyOrder()
+    }
+
+    /// Files from before 0.21.1 have no `arranged`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        groups = try c.decode([UUID: Group].self, forKey: .groups)
+        order = try c.decode([UUID].self, forKey: .order)
+        sessions = try c.decode([String: UUID].self, forKey: .sessions)
+        arranged = try c.decodeIfPresent([String].self, forKey: .arranged) ?? []
+    }
+
+    // MARK: - Rows
+
+    /// The rows as every device lists them: placed ones first, then the rest by name.
+    /// `group` (All Sessions): by group, in the groups' order, the ungrouped last.
+    public func sorted<Row>(_ rows: [Row], key: (Row) -> String, group: ((Row) -> UUID?)? = nil) -> [Row] {
+        let rank = Dictionary(arranged.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let groupRank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        return rows.map { row in
+            let k = key(row)
+            return (row: row, g: group?(row).flatMap { groupRank[$0] } ?? .max, r: rank[k] ?? .max, k: k)
+        }
+        .sorted { ($0.g, $0.r, $0.k) < ($1.g, $1.r, $1.k) }
+        .map(\.row)
+    }
+
+    /// Puts a row right before or after another. `rows`: every row there is now, so the
+    /// ones never placed keep where they are seen.
+    public mutating func place(_ row: String, before: Bool, _ other: String, among rows: [String]) {
+        guard row != other else { return }
+        let placed = Set(arranged)
+        var all = arranged + sorted(rows.filter { !placed.contains($0) }, key: { $0 })
+        all.removeAll { $0 == row }
+        guard let i = all.firstIndex(of: other) else { return }
+        all.insert(row, at: before ? i : i + 1)
+        arranged = all
     }
 
     /// The group a session is in; nil is Ungrouped.
@@ -100,7 +141,20 @@ public enum GroupMerge {
         }
         out.order = first.order + second.order
         out.tidyOrder()
+        out.arranged = rows(base?.arranged, local.arranged, remote.arranged, preferLocal)
         return Result(snapshot: out, renamed: renamed)
+    }
+
+    /// The order that changed, less what either side took out, then the other's new rows.
+    /// An empty one says nothing: it comes from a version that doesn't know it.
+    private static func rows(_ base: [String]?, _ local: [String], _ remote: [String], _ preferLocal: Bool) -> [String] {
+        if remote.isEmpty || local == remote { return local }
+        if local.isEmpty { return remote }
+        let localFirst = base.map { $0 != local } ?? preferLocal
+        let (first, second) = localFirst ? (local, remote) : (remote, local)
+        let known = Set(base ?? []), inFirst = Set(first), inSecond = Set(second)
+        return first.filter { !known.contains($0) || inSecond.contains($0) }
+            + second.filter { !known.contains($0) && !inFirst.contains($0) }
     }
 
     private static func three<K: Hashable, V: Equatable>(_ base: [K: V]?, _ local: [K: V], _ remote: [K: V],
@@ -138,7 +192,7 @@ public enum GroupMerge {
             for (id, g) in s.groups where ids[id] == nil { groups[id] = g }
             for (id, g) in s.groups { if let to = ids[id], groups[to] == nil { groups[to] = g } }
             return GroupSnapshot(groups: groups, order: s.order.map { ids[$0] ?? $0 },
-                                 sessions: s.sessions.mapValues { ids[$0] ?? $0 })
+                                 sessions: s.sessions.mapValues { ids[$0] ?? $0 }, arranged: s.arranged)
         }
         return (renaming(local), renaming(remote), base.map(renaming), ids)
     }

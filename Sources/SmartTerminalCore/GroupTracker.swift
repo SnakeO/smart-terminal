@@ -10,6 +10,7 @@ public struct GroupTracker: Sendable {
     private struct Place: Equatable, Sendable { var session: String; var group: UUID? }
     private var places: [UUID: Place] = [:]
     private var order: [UUID] = []
+    private var rows: [UUID: String] = [:]
 
     public init() {}
 
@@ -27,6 +28,7 @@ public struct GroupTracker: Sendable {
                 s.sessions[name] = g
             }
         }
+        arrange(windows, live: live, into: &s)
         settle(windows, live: live)
     }
 
@@ -34,10 +36,41 @@ public struct GroupTracker: Sendable {
     public mutating func settle(_ windows: [WindowLayout], live: [UUID: RemoteSessionRef]) {
         order = Self.order(windows)
         places = [:]
+        rows = Dictionary(windows.flatMap(\.tabs).map { ($0.id, HostSessions.rowKey(of: $0, live: live)) }, uniquingKeysWith: { a, _ in a })
         for tab in windows.flatMap(\.tabs) {
             guard let name = HostSessions.sessions(of: tab, live: live).first else { continue }
             places[tab.id] = Place(session: name, group: tab.groupID)
         }
+    }
+
+    /// Gives each new tab a row after the one before it in its group. A session that has
+    /// a place keeps it when a tab opens on it.
+    private func arrange(_ windows: [WindowLayout], live: [UUID: RemoteSessionRef], into s: inout GroupSnapshot) {
+        var list = s.arranged
+        var placed = Set(list)
+        var there = Set<String>()
+        for w in windows {
+            var previous: [UUID?: String] = [:]
+            for tab in w.tabs {
+                let key = HostSessions.rowKey(of: tab, live: live)
+                there.insert(key)
+                if !placed.contains(key) {
+                    if let old = rows[tab.id], old != key, let i = list.firstIndex(of: old) {
+                        list.insert(key, at: i) // the tab went into tmux: same place
+                    } else if let p = previous[tab.groupID], let i = list.firstIndex(of: p) {
+                        list.insert(key, at: i + 1)
+                    } else {
+                        list.append(key)
+                    }
+                    placed.insert(key)
+                }
+                previous[tab.groupID] = key
+            }
+        }
+        // A local tab that closed, or went into tmux, is no row any more.
+        let gone = Set(rows.values.filter { $0.hasPrefix("tab:") && !there.contains($0) })
+        if !gone.isEmpty { list.removeAll { gone.contains($0) } }
+        if list != s.arranged { s.arranged = list }
     }
 
     private static func order(_ windows: [WindowLayout]) -> [UUID] {
@@ -62,6 +95,14 @@ extension AppLayout {
         windows[di].place(tab: tabID, in: group)
         if select { windows[di].select(tabID) }
         return windows[si].isEmpty ? src : nil
+    }
+
+    /// Puts each group's tabs in the lists' order, so stepping through the tabs follows it.
+    public mutating func arrangeTabs(by s: GroupSnapshot, live: [UUID: RemoteSessionRef]) {
+        guard !s.arranged.isEmpty else { return }
+        for i in windows.indices {
+            windows[i].arrange { s.sorted($0) { HostSessions.rowKey(of: $0, live: live) } }
+        }
     }
 
     /// Makes the windows match groups that changed on another device, without changing
@@ -90,6 +131,7 @@ extension AppLayout {
                 if let e = place(tab: tab.id, in: group, select: false) { emptied.append(e) }
             }
         }
+        arrangeTabs(by: new, live: live)
         return emptied
     }
 }

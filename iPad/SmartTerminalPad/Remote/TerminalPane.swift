@@ -12,6 +12,8 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
     enum State: Equatable { case idle, attaching, attached, ended }
 
     let session: String
+    /// The name tmux knows it by on its host (the app's name less the host's prefix).
+    let tmuxName: String
     let view: TerminalView
 
     /// Raise the keyboard (the only way it comes up; see PadTerminalView).
@@ -25,8 +27,9 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
     private var writer: TTYStdinWriter?
     private var task: Task<Void, Never>?
 
-    init(session: String) {
+    init(session: String, tmuxName: String) {
         self.session = session
+        self.tmuxName = tmuxName
         view = PadTerminalView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
         super.init()
         view.terminalDelegate = self
@@ -54,7 +57,7 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
             terminalPixelWidth: pixels(cols: term.cols, rows: term.rows).width,
             terminalPixelHeight: pixels(cols: term.cols, rows: term.rows).height,
             terminalModes: SSHTerminalModes([:]))
-        let name = session
+        let name = tmuxName
         task = Task { [weak self] in
             do {
                 try await client.withPTY(request) { inbound, outbound in
@@ -77,7 +80,7 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
                     // Attach only, never create: a session closed elsewhere would come back
                     // as a new (stray) one when this pane reconnects. New sessions are made
                     // before they're opened (Host.newSession).
-                    try await outbound.write(ByteBuffer(string: "exec tmux attach-session -t \(Host.quote("=" + name))\n"))
+                    try await outbound.write(ByteBuffer(string: Host.setup + "exec tmux attach-session -t \(Host.quote("=" + name))\n"))
                     for try await chunk in inbound {
                         let bytes: [UInt8]
                         switch chunk {

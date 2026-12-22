@@ -52,10 +52,23 @@ public enum HostSessions {
         return d == host || d == host + "-lan"
     }
 
-    /// The host's session names a tab refers to, live first, then saved.
+    /// How the groups shared between devices name the MacBook's own tmux sessions
+    /// ("mac:notes"), apart from supermaschine's. tmux names can't hold ":".
+    public static let macPrefix = "mac:"
+
+    /// The sessions a tab refers to, by their shared names: the host's live one, then its
+    /// saved one, then the tmux session on this Mac (its default server, the one the iPad
+    /// lists). The host's come first as in TabRecovery: a tab can still hold a local
+    /// session from before its work moved there.
     public static func sessions(of tab: TerminalTab, live: [UUID: RemoteSessionRef]) -> [String] {
-        [live[tab.id], tab.remoteSession].compactMap { $0 }
-            .filter { isHost($0.host) }.compactMap(\.session)
+        func onHost(_ ref: RemoteSessionRef?) -> String? { ref.flatMap { isHost($0.host) ? $0.session : nil } }
+        let local = tab.tmuxSession.flatMap { $0.socketArgs.isEmpty ? macPrefix + $0.session : nil }
+        return [onHost(live[tab.id]), onHost(tab.remoteSession), local].compactMap { $0 }
+    }
+
+    /// What a tab's row is called in the shared order: its session, else the tab itself.
+    public static func rowKey(of tab: TerminalTab, live: [UUID: RemoteSessionRef]) -> String {
+        sessions(of: tab, live: live).first ?? "tab:" + tab.id.uuidString
     }
 
     /// Arguments for `ssh` that list the host's sessions. Never prompts (BatchMode) or
