@@ -29,6 +29,23 @@ final class HostSessionStore {
         }
     }
 
+    /// Ends a session on the host and whatever runs in it; false when it's still there
+    /// or the host didn't answer.
+    func kill(_ name: String, done: @escaping @MainActor (Bool) -> Void) {
+        guard let ssh = Shell.which("ssh") else { return done(false) }
+        let args = HostSessions.killArguments(name, controlPath: Self.controlPath())
+        Shell.queue.async {
+            let ok = Shell.run(ssh, args, timeout: 15) != nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if ok { self.sessions.removeAll { $0.name == name } }
+                    self.refresh(force: true)
+                    done(ok)
+                }
+            }
+        }
+    }
+
     private func received(_ listed: [RemoteTmuxSession]?) {
         inFlight = false
         let now = (listed ?? []).sorted { $0.activity > $1.activity }

@@ -63,9 +63,20 @@ public enum HostSessions {
     /// a while (`controlPath`): the key is a YubiKey, which signs for one ssh at a time,
     /// so a poll that connected afresh every few seconds could collide with yours.
     public static func listArguments(controlPath: String) -> [String] {
+        sshArguments(controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format))")
+    }
+
+    /// Arguments for `ssh` that end the session `name` and what runs in it (see TmuxKill).
+    /// Succeeds only when the session is gone afterwards.
+    public static func killArguments(_ name: String, controlPath: String) -> [String] {
+        sshArguments(controlPath: controlPath, TmuxKill.command(session: name)
+            + "; ! tmux has-session -t \(TmuxKill.quote("=" + name)) 2>/dev/null")
+    }
+
+    private static func sshArguments(controlPath: String, _ command: String) -> [String] {
         ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
          "-o", "ControlMaster=auto", "-o", "ControlPath=\(controlPath)", "-o", "ControlPersist=10m",
-         host, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format))"]
+         host, command]
     }
 
     /// What a tab runs to attach to `name`: cc-super's own command (`tmux new-session -A`

@@ -186,4 +186,25 @@ enum Confirm {
         alert.alertStyle = .warning
         return alert.runModal() == .alertFirstButtonReturn
     }
+
+    /// Asks before ending a tmux session on supermaschine.
+    @MainActor
+    static func killSession(_ name: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Close the tmux session “\(name)”?"
+        alert.informativeText = "Whatever runs in it on \(HostSessions.host) stops, also for other devices attached to it."
+        alert.addButton(withTitle: "Close Session").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    @MainActor
+    static func killFailed(_ name: String) {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t close “\(name)”"
+        alert.informativeText = "\(HostSessions.host) didn’t answer, or the session is still running there."
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
 }

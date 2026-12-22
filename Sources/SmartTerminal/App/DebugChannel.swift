@@ -217,6 +217,9 @@ final class DebugChannel {
         case "openSession":
             // Clicks a session of supermaschine's in the list: attaches to it for real.
             if let w = keyWindowID { model.openSession(a1, in: w) }
+        case "killSession":
+            // Ends a session of supermaschine's for real, without the question.
+            model.killSession(a1)
         case "tabToGroup":
             // Drops the active tab on a group by name.
             guard let w = keyWindowID, let t = activeTab,

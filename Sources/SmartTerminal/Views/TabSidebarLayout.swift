@@ -787,6 +787,8 @@ private struct UnopenedRow: View {
                 }
             }
             if current != nil { Button("Remove from Group") { model.moveSession(session.name, to: nil) } }
+            Divider()
+            Button("Close tmux Session…", role: .destructive) { model.requestKillSession(session.name) }
         }
         .onDrag {
             model.beginDrag(.session(session.name))

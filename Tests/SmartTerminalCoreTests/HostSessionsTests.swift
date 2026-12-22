@@ -53,6 +53,13 @@ import Testing
         #expect(HostSessions.attachRef("a b").arguments.last?.hasPrefix("tmux new-session -A -s 'a b' ") == true)
     }
 
+    @Test func killArgumentsNameOneExactSession() {
+        let args = HostSessions.killArguments("it's", controlPath: "/c/%C")
+        #expect(args.contains("BatchMode=yes"))
+        #expect(args.dropLast().last == "supermaschine")
+        #expect(args.last == TmuxKill.command(session: "it's") + #"; ! tmux has-session -t '=it'\''s' 2>/dev/null"#)
+    }
+
     @Test func listArguments() {
         let args = HostSessions.listArguments(controlPath: "/c/%C")
         #expect(args.contains("BatchMode=yes"))

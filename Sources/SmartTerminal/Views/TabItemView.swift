@@ -205,6 +205,13 @@ struct TabContextMenu: View {
         Button("Move Tab to New Window") { model.moveTabToNewWindow(tab.id) }
             .disabled((window?.tabs.count ?? 0) < 2)
         Divider()
+        if let session = model.attachedSession(tab.id) {
+            // Closing the tab only detaches: the session goes on, listed as not open.
+            Button("Disconnect") { model.closeTab(tab.id) }
+                .help("Close this tab and leave “\(session)” running on \(HostSessions.host)")
+            Button("Close tmux Session…", role: .destructive) { model.requestKillSession(session) }
+            Divider()
+        }
         Button("Close Tab") { model.requestCloseTab(tab.id) }
         Button("Close Other Tabs") { model.closeOtherTabs(keeping: tab.id) }
             .disabled((window?.tabs.count ?? 0) < 2)

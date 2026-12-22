@@ -200,7 +200,7 @@ public struct RemoteSessionRef: Codable, Hashable, Sendable {
     }
 }
 
-/// Closing a session from the iPad, iPhone or Android app: `tmux kill-session` alone
+/// Closing a session on the host from any of the apps: `tmux kill-session` alone
 /// only sends SIGHUP to each pane, and a program that ignores it (Claude does at
 /// times) lives on with no session. This kills the session the same way, then
 /// SIGKILLs anything from its panes' process trees still running 2 seconds later,

@@ -4,6 +4,7 @@
 - Stray is gone: a session on supermaschine that is in no group is in Ungrouped, whether or not a tab is open on it. Sessions that aren't open are listed (dimmer) after the tabs, in their own group, in Ungrouped and in All Sessions. Click one to open it; drag it to a group, or use its menu, to file it without opening it.
 - Groups are shared with the iPhone and iPad over iCloud: names, colours, order, and which supermaschine session is in which. Local tabs stay on the Mac; their groups show elsewhere without them. Changes made on two devices at once are combined, and groups with the same name become one on the first sync. Needs a build signed with an iCloud profile (`scripts/icloud-profile.sh`).
 - A group stays when its last tab closes or leaves; Ungroup removes it, on every device. Closing a tab leaves its supermaschine session in its group. Close Group also removes the group when no session is left in it.
+- Right-click a supermaschine session, open or not, for Close tmux Session… (asks first; ends it and what runs in it, and closes its tab). On an open one, Disconnect closes the tab and leaves the session running.
 - ⌘1–9 in the columns layout count groups as the list shows them, including ones without a tab.
 
 ## [iPad 0.8.0] - 2026-12-22

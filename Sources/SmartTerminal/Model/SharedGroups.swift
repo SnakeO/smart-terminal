@@ -69,6 +69,26 @@ extension AppModel {
         resumeAgent(tab.id)
     }
 
+    /// The session on supermaschine a tab is attached to right now.
+    func attachedSession(_ tabID: UUID) -> String? {
+        liveRemote[tabID].flatMap { HostSessions.isHost($0.host) ? $0.session : nil }
+    }
+
+    /// Asks, then ends a session on supermaschine and closes the tabs attached to it.
+    /// It keeps its group, as on the iPad: cc-super starts sessions under the same names.
+    func requestKillSession(_ name: String) {
+        guard Confirm.killSession(name) else { return }
+        killSession(name)
+    }
+
+    func killSession(_ name: String) {
+        // Noted before: once the session ends, its tab is a local shell again.
+        let tabs = layout.windows.flatMap(\.tabs).map(\.id).filter { attachedSession($0) == name }
+        host.kill(name) { [weak self] ok in
+            if ok { tabs.forEach { self?.closeTab($0) } } else { Confirm.killFailed(name) }
+        }
+    }
+
     /// Puts a session in a group, or (nil) in none, opened or not.
     func moveSession(_ name: String, to groupID: UUID?) {
         if let (_, tabID) = tab(showing: name) {
