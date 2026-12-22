@@ -142,7 +142,20 @@ class Host(private val context: Context, val address: String, val user: String, 
         }, "ssh-cmd").start()
     }
 
-    fun newSession(name: String, then: () -> Unit) = runThenRefresh("tmux new-session -d -s ${quote(name)}", then)
+    /** [then] on the main thread: null when made; otherwise what went wrong (tmux missing,
+     *  the server refusing…). */
+    fun newSession(name: String, then: (error: String?) -> Unit) {
+        Thread({
+            val out = runBlocking("sh -c " + quote("tmux new-session -d -s ${quote(name)} 2>&1; echo \"@@rc=$?\""))
+            refreshBlocking()
+            val error = when {
+                out == null -> "No connection to $displayName."
+                out.contains("@@rc=0") -> null
+                else -> out.replace(Regex("@@rc=\\d+"), "").trim().ifEmpty { "tmux failed on $displayName." }
+            }
+            main.post { then(error) }
+        }, "ssh-new").start()
+    }
     /** Kills the session, then SIGKILLs anything from its panes still up 2 s later
      *  (a plain kill-session only sends SIGHUP, which Claude can ignore). Same script
      *  as TmuxKill in SmartTerminalCore (iPad/iPhone); keep the two in step. */

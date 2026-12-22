@@ -30,6 +30,8 @@ final class GestureAndScaleRecognizer {
     private final ScaleGestureDetector mScaleDetector;
     final Listener mListener;
     boolean isAfterLongPress;
+    /** Smart Terminal: a second finger came down during this touch (a pinch). */
+    boolean isMultitouch;
 
     public GestureAndScaleRecognizer(Context context, Listener listener) {
         mListener = listener;
@@ -89,6 +91,9 @@ final class GestureAndScaleRecognizer {
     }
 
     public void onTouchEvent(MotionEvent event) {
+        // Before the detectors, whose callbacks look at it.
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) isMultitouch = false;
+        else if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) isMultitouch = true;
         mGestureDetector.onTouchEvent(event);
         mScaleDetector.onTouchEvent(event);
         switch (event.getAction()) {

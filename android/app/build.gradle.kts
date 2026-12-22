@@ -11,8 +11,8 @@ android {
         applicationId = "com.pluginslab.smartterminal.pad"
         minSdk = 33
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.4.0"
     }
     // Release signing: the key's path and password come from ~/.gradle/gradle.properties
     // (never this repo); the key is backed up in ~/servers/CREDENTIALS.md.

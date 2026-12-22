@@ -9,3 +9,6 @@ Our changes, and only these:
   gone). Bytes come from and go to a `TerminalSession.Transport`: an SSH channel in this app.
 - `TerminalView`: with mouse tracking on (tmux `mouse on`), one wheel step per 2.5 rows of finger
   travel and a fifth of the fling range, since tmux scrolls 5 lines per step.
+- `TerminalSession.Transport.resize` also gets the text area's size in pixels, for the SSH channel.
+- `GestureAndScaleRecognizer` / `TerminalView`: a touch that had a second finger (a pinch) sends
+  no scroll, fling or click.

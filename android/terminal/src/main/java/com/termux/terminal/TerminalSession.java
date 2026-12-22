@@ -16,8 +16,8 @@ public final class TerminalSession extends TerminalOutput {
     public interface Transport {
         /** Called on the main thread; must not block. */
         void write(byte[] data, int offset, int count);
-        /** The view's size in cells, on first layout and on every change after. */
-        void resize(int columns, int rows);
+        /** The view's size in cells and the text area's in pixels, on first layout and on every change after. */
+        void resize(int columns, int rows, int widthPixels, int heightPixels);
     }
 
     public final String mHandle = UUID.randomUUID().toString();
@@ -54,7 +54,7 @@ public final class TerminalSession extends TerminalOutput {
         } else {
             mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
         }
-        mTransport.resize(columns, rows);
+        mTransport.resize(columns, rows, columns * cellWidthPixels, rows * cellHeightPixels);
     }
 
     /** Current size in cells, or null before the first layout. */

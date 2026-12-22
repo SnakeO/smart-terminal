@@ -75,8 +75,8 @@ fun DetailColumn(model: PadModel, portrait: Boolean, overlaid: Boolean, onLock: 
                 else -> ConnectCard(host)
             }
         }
-        // Hidden while the on-screen keyboard is up, as on the iPad.
-        if (connected && name != null && !WindowInsets.isImeVisible) KeyBar(model, name, portrait)
+        // On top of the on-screen keyboard while that's up, as on the iPad.
+        if (connected && name != null) KeyBar(model, name, portrait, keyboardUp = WindowInsets.isImeVisible)
         else Spacer(Modifier.windowInsetsPadding(WindowInsets.ime))
     }
 }

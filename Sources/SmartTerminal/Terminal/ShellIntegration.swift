@@ -84,6 +84,13 @@ enum ShellIntegration {
     [[ $ZDOTDIR != $_st_zdotdir ]] && SMART_TERMINAL_USER_ZDOTDIR=$ZDOTDIR
     ZDOTDIR=$_st_zdotdir
 
+    # Back at the prompt: switch off mouse and focus reporting a program left on (an
+    # ssh to tmux that dropped), or every mouse move is typed here as `35;116;1M…`.
+    if [[ -o interactive ]]; then
+      _st_mouse_reset() { print -n '\e[?1000l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1015l\e[?1004l' }
+      precmd_functions+=(_st_mouse_reset)
+    fi
+
     # A tab Smart Terminal opened for a command Claude proposed: when the first command
     # you run there ends, tell the app its exit status and the line as it ran. First in
     # precmd_functions, so $? is still that command's.

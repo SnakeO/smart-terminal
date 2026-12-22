@@ -17,6 +17,13 @@
 ## [iPad 0.5.2] - 2026-12-15
 - iPad/iPhone: closing a session also ends what ran in it. `tmux kill-session` only sends SIGHUP, so a program that ignored it (Claude at times) kept running on the host with no session; anything from the session's panes still up 2 seconds later is now killed. Android gets the same change in its next release.
 
+## [Android 0.4.0] - 2026-11-30
+- Android: the terminal's pixel size now goes with every size change, as on the iPad, so tmux no longer asks for it (its answer could end up typed into the pane as `;30;64t`).
+- Android: pinch on the terminal to change the font size (9 to 28 sp, whole steps, haptics at each one); every session follows and it is kept. A pinch never scrolls or clicks in tmux.
+- Android: the key bar stays on top of the on-screen keyboard. Its keyboard key hides the keyboard, and a sticky ctrl key (shown while the keyboard is up) applies to the next key typed.
+- Android: voice commands in a plain shell, as on the iPad: one command typed without Return, or a question; risky commands get a warning. A badge on the mic shows command mode. Same config on the host (`~/.config/smart-terminal/assist.json`).
+- Android: a failed new session shows why, instead of opening one that isn't there.
+
 ## [iPad 0.5.1] - 2026-11-17
 - iPad/iPhone: closing the session in front selects the one above it (the one below when it was the first) instead of leaving nothing selected.
 - iPad/iPhone: only the key bar's keyboard button raises the on-screen keyboard. A tap on the terminal never does, nor does focus coming back after an alert, a sheet or returning to the app; long-press still focuses for copy and paste.

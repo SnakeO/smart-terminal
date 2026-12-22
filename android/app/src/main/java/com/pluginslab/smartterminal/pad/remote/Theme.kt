@@ -1,5 +1,6 @@
 package com.pluginslab.smartterminal.pad.remote
 
+import android.content.Context
 import androidx.core.content.res.ResourcesCompat
 import com.pluginslab.smartterminal.pad.R
 import com.termux.terminal.TerminalColors
@@ -26,11 +27,23 @@ object Theme {
         TerminalColors.COLOR_SCHEME.updateWith(p)
     }
 
+    /** The terminal's font size: pinch on a terminal to change it, for all of them. */
+    val fontSizes = 9..28
+    private const val FONT_SIZE = "terminalFontSize"
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("terminal", Context.MODE_PRIVATE)
+
+    fun fontSize(ctx: Context): Int = prefs(ctx).getInt(FONT_SIZE, 15).coerceIn(fontSizes)
+    fun saveFontSize(ctx: Context, size: Int) = prefs(ctx).edit().putInt(FONT_SIZE, size).apply()
+
+    /** Points on the iPad; sp here, so it follows the tablet's font size setting. */
+    fun setFontSize(view: TerminalView, size: Int) {
+        view.setTextSize((size * view.resources.displayMetrics.scaledDensity).toInt())
+        view.invalidate()  // setTextSize only redraws when the columns or rows change
+    }
+
     fun apply(view: TerminalView) {
         val ctx = view.context
-        // 15 pt on the iPad; sp here, so it follows the tablet's font size setting.
-        val px = (15f * ctx.resources.displayMetrics.scaledDensity).toInt()
-        view.setTextSize(px)  // creates the renderer; the typeface needs it
+        setFontSize(view, fontSize(ctx))  // creates the renderer; the typeface needs it
         ResourcesCompat.getFont(ctx, R.font.firacode_regular)?.let { view.setTypeface(it) }
         view.setBackgroundColor(0xFF000000.toInt() or BACKGROUND)
     }

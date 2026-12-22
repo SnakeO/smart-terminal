@@ -37,6 +37,10 @@ class Dictation(private val context: Context) {
         data object Starting : State
         data object Recording : State
         data object Transcribing : State
+        /** Command mode: the request went to the model; the text so far. */
+        data class Composing(val text: String) : State
+        /** Command mode: what the model asked back, or a warning about the typed command. */
+        data class Notice(val message: String) : State
         data class Failed(val message: String) : State
     }
 
@@ -45,7 +49,8 @@ class Dictation(private val context: Context) {
     /** Recent loudness (0..1, newest last) for the key bar's waveform; cleared per recording. */
     val levels = mutableStateListOf<Float>()
 
-    val isActive: Boolean get() = state == State.Recording || state == State.Transcribing || state == State.Starting
+    val isActive: Boolean get() = state == State.Recording || state == State.Transcribing || state == State.Starting ||
+        state is State.Composing
 
     /** Set by the activity: asks for the microphone, then calls back with the answer. */
     var requestMicrophone: ((granted: (Boolean) -> Unit) -> Unit)? = null
@@ -53,29 +58,44 @@ class Dictation(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var config: Config? = null
     @Volatile private var glossary: List<String> = emptyList()
+    /** For a plain shell, what was said becomes a command (see [CommandAssist]). */
+    @Volatile private var assist: CommandAssist.Config? = null
+    @Volatile private var assistContext = ""
+    private var commandMode = false
     private var configThread: Thread? = null
     private var recorder: Thread? = null
     @Volatile private var recording = false
     private val pcm = ByteArrayOutputStream()
 
-    fun toggle(host: Host, pane: TerminalPane) = when (state) {
+    /** [commandIn]: the pane's folder when it runs a plain shell (no Claude): then what you
+     *  say becomes a command typed for you, not the words themselves. */
+    fun toggle(host: Host, pane: TerminalPane, commandIn: String? = null) = when (state) {
         State.Recording -> stop(pane)
-        State.Starting, State.Transcribing -> Unit
-        else -> start(host)
+        State.Starting, State.Transcribing, is State.Composing -> Unit
+        else -> start(host, commandIn)
     }
 
-    private fun start(host: Host) {
+    private fun start(host: Host, folder: String?) {
+        main.removeCallbacks(clear)
         state = State.Starting
+        commandMode = folder != null
         val ask = requestMicrophone
-        if (ask == null) begin(host) else ask { ok -> if (ok) begin(host) else fail("Microphone access is off for Smart Terminal. Turn it on in Settings → Apps → Smart Terminal → Permissions.") }
+        if (ask == null) begin(host, folder) else ask { ok -> if (ok) begin(host, folder) else fail("Microphone access is off for Smart Terminal. Turn it on in Settings → Apps → Smart Terminal → Permissions.") }
     }
 
     @SuppressLint("MissingPermission")
-    private fun begin(host: Host) {
-        // Config and glossary while you talk: two files, one round trip.
+    private fun begin(host: Host, folder: String?) {
+        // Config and glossary while you talk: two files, one round trip (plus the assist's
+        // config and the folder's context in command mode).
         configThread = Thread {
-            val out = host.runBlocking("cat ${Config.PATH} 2>/dev/null; echo '@@GLOSSA@@'; cat ${Config.GLOSSARY_PATH} 2>/dev/null") ?: ""
-            val parts = out.split("@@GLOSSA@@\n")
+            var script = "cat ${Config.PATH} 2>/dev/null; echo '@@GLOSSA@@'; cat ${Config.GLOSSARY_PATH} 2>/dev/null"
+            if (folder != null) script += "; echo '@@ASSIST@@'; cat ${CommandAssist.CONFIG_PATH} 2>/dev/null; " +
+                "echo '@@CONTEXT@@'; " + CommandAssist.contextScript(folder)
+            val out = host.runBlocking("sh -c " + Host.quote(script)) ?: ""
+            val extra = out.substringAfter("@@ASSIST@@\n", "")
+            assist = CommandAssist.Config.parse(extra.substringBefore("@@CONTEXT@@\n"))
+            assistContext = extra.substringAfter("@@CONTEXT@@\n", "")
+            val parts = out.substringBefore("@@ASSIST@@\n").split("@@GLOSSA@@\n")
             config = Config.parse(parts[0])
             glossary = if (parts.size > 1) Config.glossary(parts[1]) else emptyList()
         }.apply { start() }
@@ -122,6 +142,8 @@ class Dictation(private val context: Context) {
         val samples = synchronized(pcm) { pcm.toByteArray() }
         val seconds = samples.size / 2.0 / RATE
         val before = pane.textBeforeCursor(config?.contextChars ?: 300)
+        val commands = commandMode
+        val screen = if (commands) pane.screenText(30) else null
         state = State.Transcribing
         Thread({
             configThread?.join(10_000)
@@ -131,12 +153,14 @@ class Dictation(private val context: Context) {
                 return@Thread
             }
             if (seconds < c.minSeconds) { main.post { state = State.Idle }; return@Thread }
-            val prompt = Config.prompt(glossary, if (c.useContext) before else null)
+            // In command mode the shell prompt isn't dictated text: only the glossary helps.
+            val prompt = Config.prompt(glossary, if (c.useContext && !commands) before else null)
             try {
                 val started = System.currentTimeMillis()
                 val text = transcribe(c, wav(samples), prompt)
                 Log.i(TAG, "transcribed in ${System.currentTimeMillis() - started} ms")
-                main.post { insert(text, before, pane); state = State.Idle }
+                if (commands) command(text, screen, pane)
+                else main.post { insert(text, before, pane); state = State.Idle }
             } catch (e: Exception) {
                 Log.w(TAG, "transcribe", e)
                 main.post { fail(e.message ?: e.javaClass.simpleName) }
@@ -154,10 +178,48 @@ class Dictation(private val context: Context) {
         pane.write(text)
     }
 
+    /** One round: the request and the pane's context to the model, its one command typed
+     *  without Return, or its question shown in the key bar. Off the main thread. */
+    private fun command(raw: String, screen: String?, pane: TerminalPane) {
+        val request = raw.trim()
+        if (request.isEmpty() || (request.startsWith("[") && request.endsWith("]"))) {
+            main.post { state = State.Idle }
+            return
+        }
+        val config = assist
+            ?: throw Exception("No command assist config on the host: ${CommandAssist.CONFIG_PATH} (endpoint, apiKey, model).")
+        main.post { state = State.Composing("\u201C$request\u201D") }
+        val started = System.currentTimeMillis()
+        val outcome = CommandAssist(config).compose(request, assistContext, screen) { text ->
+            if (text.isNotEmpty()) main.post { if (state is State.Composing) state = State.Composing(text) }
+        }
+        Log.i(TAG, "assist in ${System.currentTimeMillis() - started} ms")
+        main.post {
+            when (outcome) {
+                is CommandAssist.Outcome.Command -> {
+                    pane.write(outcome.text)
+                    val warning = CommandAssist.warning(outcome.text)
+                    if (warning != null) notice(warning) else state = State.Idle
+                }
+                is CommandAssist.Outcome.Ask -> notice(outcome.question)
+            }
+        }
+    }
+
+    private val clear = Runnable { if (state is State.Failed || state is State.Notice) state = State.Idle }
+
+    /** Shown in the key bar for a while, then gone. */
+    private fun notice(message: String) = show(State.Notice(message), 10_000)
+
     private fun fail(message: String) {
         Log.w(TAG, "failed: $message")
-        state = State.Failed(message)
-        main.postDelayed({ if (state is State.Failed) state = State.Idle }, 6000)
+        show(State.Failed(message), 6000)
+    }
+
+    private fun show(s: State, millis: Long) {
+        state = s
+        main.removeCallbacks(clear)
+        main.postDelayed(clear, millis)
     }
 
     /** One multipart POST in the OpenAI `/v1/audio/transcriptions` shape. */

@@ -25,21 +25,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +53,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +72,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pluginslab.smartterminal.pad.dictation.Dictation
@@ -75,20 +85,24 @@ import kotlin.math.abs
 /**
  * The keys a session needs without a keyboard: answering Claude (arrows, return, esc), its
  * mode (⇧tab), stopping a command (^C); the keyboard toggle; dictation at the right edge.
- * While dictating the keys grey out, return steps aside and a waveform fills the space.
+ * While dictating the keys grey out, return steps aside and a waveform fills the space (in
+ * command mode, then the model's answer). Sits on the on-screen keyboard while that's up.
  */
 @Composable
-fun KeyBar(model: PadModel, session: String, portrait: Boolean) {
+fun KeyBar(model: PadModel, session: String, portrait: Boolean, keyboardUp: Boolean) {
     val pane = model.pane(session)
     val d = model.dictation
     val busy = d.isActive
+    // However the keyboard goes (its key, the back gesture) or the session changes, a
+    // latched ctrl doesn't wait for some later key.
+    DisposableEffect(pane, keyboardUp) { onDispose { pane.ctrl = false } }
     Column(Modifier.fillMaxWidth().background(Palette.bar)) {
         HorizontalDivider(color = Palette.line, thickness = 0.5.dp)
         Row(
             // Clear of the gesture bar: taps right above it reach the system (the iPad's Siri
             // lesson), so the keys sit higher in portrait.
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (portrait) 18.dp else 10.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (keyboardUp) 8.dp else if (portrait) 18.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -97,8 +111,11 @@ fun KeyBar(model: PadModel, session: String, portrait: Boolean) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()).alpha(if (busy) 0.35f else 1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Key(icon = Icons.Filled.Keyboard, label = "Show Keyboard", enabled = !busy) { pane.showKeyboard() }
+                if (keyboardUp) Key(icon = Icons.Filled.KeyboardHide, label = "Hide Keyboard", enabled = !busy) { pane.hideKeyboard() }
+                else Key(icon = Icons.Filled.Keyboard, label = "Show Keyboard", enabled = !busy) { pane.showKeyboard() }
                 Separator()
+                // Sticky: the next key typed goes with ctrl.
+                if (keyboardUp) Key(text = "ctrl", enabled = !busy, on = pane.ctrl) { pane.ctrl = !pane.ctrl }
                 Key(text = "esc", enabled = !busy) { pane.write("\u001b") }
                 Key(text = "⇧tab", enabled = !busy) { pane.write("\u001b[Z") }
                 Key(text = "tab", enabled = !busy) { pane.write("\t") }
@@ -107,6 +124,16 @@ fun KeyBar(model: PadModel, session: String, portrait: Boolean) {
             }
             if (d.state == Dictation.State.Recording) {
                 Waveform(d.levels, Modifier.weight(1f).height(36.dp).padding(horizontal = 8.dp))
+            }
+            // Command mode: the model's answer coming in, then its question or a warning.
+            when (val s = d.state) {
+                is Dictation.State.Composing -> Text(s.text, Modifier.weight(1f).padding(horizontal = 8.dp),
+                    color = Palette.secondary, fontFamily = FontFamily.Monospace, fontSize = 13.sp,
+                    maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                is Dictation.State.Notice -> Text(s.message, Modifier.weight(1f).padding(horizontal = 8.dp),
+                    color = Palette.selection, fontSize = 14.sp, lineHeight = 18.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                else -> {}
             }
             }
             AnimatedVisibility(!busy, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
@@ -124,12 +151,15 @@ fun KeyBar(model: PadModel, session: String, portrait: Boolean) {
 }
 
 @Composable
-private fun Key(icon: ImageVector? = null, text: String? = null, label: String? = null, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.height(48.dp).widthIn(min = 56.dp).clip(RoundedCornerShape(50)).background(Palette.key)
+private fun Key(icon: ImageVector? = null, text: String? = null, label: String? = null, enabled: Boolean,
+                /** A latched modifier: shown lit. */
+                on: Boolean = false, onClick: () -> Unit) {
+    Box(Modifier.height(48.dp).widthIn(min = 56.dp).clip(RoundedCornerShape(50)).background(if (on) Palette.selection else Palette.key)
+        .semantics { if (on) selected = true }
         .border(1.dp, Palette.glassEdge, RoundedCornerShape(50))
         .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
         if (icon != null) Icon(icon, label ?: text, tint = Palette.text, modifier = Modifier.size(22.dp))
-        else Text(text ?: "", color = Palette.text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        else Text(text ?: "", color = if (on) Palette.onSelection else Palette.text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
 }
 
@@ -206,17 +236,26 @@ private fun DictationButton(model: PadModel, session: String) {
         val recording = d.state == Dictation.State.Recording
         val pulse by rememberInfiniteTransition(label = "mic").animateFloat(1f, 0.45f,
             infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+        val commands = model.voiceCommands(session)
+        Box {
         Box(Modifier.size(width = 72.dp, height = 52.dp).clip(RoundedCornerShape(50))
             .background(if (recording) Color(0x59E5675A) else Palette.key)
             .border(1.dp, Palette.glassEdge, RoundedCornerShape(50))
             .clickable { model.dictate(session) }, contentAlignment = Alignment.Center) {
             when (d.state) {
-                Dictation.State.Transcribing -> CircularProgressIndicator(Modifier.size(22.dp), color = Palette.selection, strokeWidth = 2.dp)
+                Dictation.State.Transcribing, is Dictation.State.Composing -> CircularProgressIndicator(Modifier.size(22.dp), color = Palette.selection, strokeWidth = 2.dp)
                 is Dictation.State.Failed -> Icon(Icons.Filled.MicOff, "Dictate", tint = Palette.selection, modifier = Modifier.size(26.dp))
-                else -> Icon(Icons.Filled.Mic, if (recording) "Stop dictation" else "Dictate",
+                else -> Icon(Icons.Filled.Mic, if (recording) "Stop dictation" else if (commands) "Voice command" else "Dictate",
                     tint = if (recording) Palette.red else if (d.state == Dictation.State.Starting) Palette.secondary else Palette.text,
                     modifier = Modifier.size(26.dp).alpha(if (recording) pulse else 1f))
             }
+        }
+        // Command mode (a plain shell): a badge on the button's corner, the mic stays plain.
+        if (commands) Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp).size(20.dp)
+            .background(Palette.selection, CircleShape).border(1.5.dp, Palette.bar, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Terminal, null, tint = Palette.onSelection, modifier = Modifier.size(12.dp))
+        }
         }
     }
 }

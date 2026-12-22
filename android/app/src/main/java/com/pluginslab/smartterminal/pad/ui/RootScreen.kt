@@ -82,6 +82,15 @@ fun RootScreen(model: PadModel, onLock: () -> Unit) {
         }
     }
     model.renaming?.let { RenameDialog(model, it) }
+    model.problem?.let {
+        AlertDialog(
+            onDismissRequest = { model.problem = null },
+            title = { Text("No New Session") },
+            text = { Text(it) },
+            confirmButton = { TextButton({ model.problem = null }) { Text("OK") } },
+            containerColor = Palette.head,
+        )
+    }
 }
 
 /** The groups column floats, as iPadOS 26's sidebar does: inset, rounded, with a glass edge. */

@@ -95,6 +95,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     private var lastAgentPID: pid_t = 0
     /// The ssh client `remoteSession` was read from.
     private var remotePID: pid_t = 0
+    /// A program (not the shell) was in front at the last poll.
+    private var programWasInFront = false
     var agentStillRunning: Bool { lastAgentPID > 0 && kill(lastAgentPID, 0) == 0 }
 
     var onChange: ((TerminalSession) -> Void)?
@@ -237,6 +239,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         let cwd = ProcessInspector.cwd(of: shellPid) ?? currentDirectory
         let fg = runningCommand
         let pgid = ProcessInspector.foregroundGroup(ptyFD: view.process.childfd).flatMap { $0 == shellPid ? nil : $0 }
+        if programWasInFront && pgid == nil { resetMouseReporting() }
+        programWasInFront = pgid != nil
         // A tmux client in front: follow the pane it shows instead (its own foreground
         // group and the title its program set), and remember the session.
         var claudeGroup = pgid
@@ -285,6 +289,18 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
             onChange?(self)
         }
     }
+
+    /// The shell is back in front: a program that turned on mouse or focus reporting
+    /// and went away without turning it off (an ssh to tmux that dropped) would
+    /// otherwise have every mouse move typed at the prompt as `35;116;1M…`.
+    /// Fed to the emulator, not the shell. zsh tabs also do this in precmd (.zshenv),
+    /// which is instant; this catches other shells within a poll.
+    private func resetMouseReporting() {
+        guard view.getTerminal().mouseMode != .off else { return }
+        view.feed(text: Self.mouseReset)
+    }
+
+    static let mouseReset = "\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1005l\u{1b}[?1006l\u{1b}[?1015l\u{1b}[?1004l"
 
     // MARK: - LocalProcessTerminalViewDelegate
 

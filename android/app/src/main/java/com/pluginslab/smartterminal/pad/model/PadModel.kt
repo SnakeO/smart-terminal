@@ -52,6 +52,8 @@ class PadModel(private val context: Context) {
     var selected: String? by mutableStateOf(null)
     /** Session name, or "group:<uuid>", being renamed. */
     var renaming: String? by mutableStateOf(null)
+    /** Shown in an alert: a session that couldn't be made, and why. */
+    var problem: String? by mutableStateOf(null)
     /** Landscape: whether the groups column shows. Remembered across portrait. */
     var groupsShown: Boolean by mutableStateOf(true)
     /** Portrait, or landscape with the lists hidden: whether they're laid over the terminal. */
@@ -170,10 +172,19 @@ class PadModel(private val context: Context) {
 
     fun groupTitle(g: TabGroup) = g.name.ifEmpty { "Unnamed ${g.color.displayName} Group" }
 
-    fun pane(session: String): TerminalPane = panes.getOrPut(session) { TerminalPane(context, host, session) }
+    fun pane(session: String): TerminalPane = panes.getOrPut(session) {
+        TerminalPane(context, host, session).also { p ->
+            p.onFontSize = { size -> panes.values.forEach { if (it !== p) it.followFontSize(size) } }
+        }
+    }
+
+    /** A plain shell (no Claude in the pane): the mic makes commands, not words. */
+    fun voiceCommands(session: String): Boolean = sessions.firstOrNull { it.name == session }
+        ?.let { it.agent == null && it.command in SHELLS } ?: false
 
     /** Dictate into the session in front: see [Dictation]. */
-    fun dictate(session: String) = dictation.toggle(host, pane(session))
+    fun dictate(session: String) = dictation.toggle(host, pane(session),
+        commandIn = if (voiceCommands(session)) sessions.firstOrNull { it.name == session }?.path else null)
 
     /** Back in front: reconnect, and re-attach panes whose channel ended. */
     fun resume() {
@@ -207,7 +218,19 @@ class PadModel(private val context: Context) {
         (category as? TabCategory.Group)?.let { membership = membership + (name to it.id) }
         if (category == TabCategory.Stray) category = TabCategory.Ungrouped
         save()
-        host.newSession(name) { creating -= name; select(name) }
+        host.newSession(name) { error ->
+            creating -= name
+            if (error == null) select(name)
+            else {
+                // Nothing was made: leave no trace for a later session with this name.
+                if (sessions.none { it.name == name }) {
+                    adopted = adopted?.minus(name)
+                    membership = membership - name
+                    save()
+                }
+                problem = "Couldn't start a session on ${host.displayName}: $error"
+            }
+        }
     }
 
     /** Kills the tmux session on the host (and whatever runs in it). Row menu only. */
@@ -296,5 +319,6 @@ class PadModel(private val context: Context) {
 
     private companion object {
         const val IDLE_PANE_MS = 30 * 60 * 1000L
+        val SHELLS = setOf("zsh", "bash", "sh", "ash", "fish")
     }
 }
