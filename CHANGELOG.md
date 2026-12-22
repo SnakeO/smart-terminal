@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1] - 2026-12-22
+- Mouse and focus reporting left on by a program that went away (an ssh to tmux that dropped) is switched off when the shell is back in front, so mouse moves are no longer typed at the prompt as `35;116;1M…`. zsh tabs do it at every prompt; other shells within a poll.
+
+## [Android 0.4.1] - 2026-12-22
+- Android: 0.3.3 (large copies) and 0.4.0 (pinch, ctrl, voice commands) together in one build; they were made side by side.
+- Android: closing a session also ends what ran in it, and a session not shown for 30 minutes lets go of its connection until it is picked again (as on the iPad since 0.5.2 and 0.6.0).
+
 ## [0.20.0] - 2026-12-15
 - Tabs you can't see cost less. A hidden tab checks its processes every 5 seconds instead of every second (a tmux tab used to start a `tmux list-clients` each second), and catches up the moment it is shown. Bells and output still arrive at once.
 - Idle tmux tabs unload. A tab attached to tmux, here or over ssh, that you haven't looked at for 2 hours lets go of its shell and tmux client; tmux keeps the session and the tab reattaches when you open it. Not while a Claude in it is working or waiting, or the tab wants attention, since an unloaded tab is no longer watched. Plain shell and Claude tabs are never unloaded. Shell ▸ Unload Idle tmux Tabs After 2 Hours turns it off.
