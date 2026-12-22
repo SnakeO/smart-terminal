@@ -14,6 +14,8 @@ protocol WindowManaging: AnyObject {
 enum DragPayload: Equatable {
     case tab(UUID)
     case group(UUID)
+    /// A session on supermaschine no tab is showing.
+    case session(String)
 }
 
 /// Inputs for a Terminal.app-style window title.
@@ -67,7 +69,13 @@ final class AppModel {
     @ObservationIgnored let sessions = SessionRegistry()
     @ObservationIgnored let clipboard = ClipboardHistory()
     @ObservationIgnored let git = GitStatusStore()
-    @ObservationIgnored let stray = StraySessionStore()
+    @ObservationIgnored let host = HostSessionStore()
+    /// The groups every device sees (see SharedGroups.swift). Changed by `mutate`,
+    /// `changeShared` and `takeOn` only.
+    private(set) var shared: GroupSnapshot
+    @ObservationIgnored private var tracker = GroupTracker()
+    @ObservationIgnored var groupSync: GroupSync?
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var inbox: ShellInbox?
     @ObservationIgnored weak var windows: WindowManaging?
     @ObservationIgnored var notifier: Notifier?
@@ -77,6 +85,8 @@ final class AppModel {
     init(store: LayoutStore = .default()) {
         self.store = store
         self.layout = store.load() ?? AppLayout()
+        self.shared = (try? Data(contentsOf: store.url.deletingLastPathComponent().appendingPathComponent("groups.json")))
+            .flatMap { try? JSONDecoder().decode(GroupSnapshot.self, from: $0) } ?? GroupSnapshot()
         sessions.model = self
         clipboard.localSource = { [weak self] in
             guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
@@ -128,14 +138,57 @@ final class AppModel {
 
     // MARK: - Mutation plumbing
 
-    private func mutate(_ change: (inout AppLayout) -> Void) {
+    func mutate(_ change: (inout AppLayout) -> Void) {
         let shown = Dictionary(layout.windows.map { ($0.id, $0.activeTabID) }, uniquingKeysWith: { a, _ in a })
         change(&layout)
-        adoptGroupedStrays()
+        noteGroups()
         for w in layout.windows where w.activeTabID != shown[w.id] ?? nil {
             if let t = w.activeTabID { tabHistory[w.id, default: TabHistory()].visit(t) }
         }
         scheduleSave()
+    }
+
+    var supportDirectory: URL { store.url.deletingLastPathComponent() }
+
+    /// Takes what just changed in the tabs into the shared groups.
+    private func noteGroups() {
+        var s = shared
+        tracker.absorb(layout.windows, live: liveRemote, into: &s)
+        if s != shared { shared = s; scheduleSync() }
+    }
+
+    /// A change to groups or sessions no tab shows.
+    func changeShared(_ change: (inout GroupSnapshot) -> Void) {
+        var s = shared
+        change(&s)
+        guard s != shared else { return }
+        shared = s
+        scheduleSave()
+        scheduleSync()
+    }
+
+    /// After a moment, so a name being typed goes out once.
+    private func scheduleSync() {
+        guard groupSync != nil else { return }
+        syncTask?.cancel()
+        syncTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.syncGroups()
+        }
+    }
+
+    /// Makes the windows and the lists match groups merged with other devices'.
+    func takeOn(_ result: GroupMerge.Result) {
+        guard result.snapshot != shared || !result.renamed.isEmpty else { return }
+        var l = layout
+        let emptied = l.apply(result, over: shared, live: liveRemote)
+        if l != layout { layout = l }
+        shared = result.snapshot
+        tracker.settle(layout.windows, live: liveRemote)
+        if let e = editingGroupID, let to = result.renamed[e] { editingGroupID = to }
+        scheduleSave()
+        emptied.forEach { closeIfEmptied($0) }
     }
 
     // MARK: - Back and Forward
@@ -168,6 +221,11 @@ final class AppModel {
     func saveNow() {
         saveTask?.cancel()
         do { try store.save(layout) } catch { NSLog("SmartTerminal: save failed: \(error)") }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(shared).write(to: supportDirectory.appendingPathComponent("groups.json"), options: .atomic)
+        } catch { NSLog("SmartTerminal: saving groups failed: \(error)") }
     }
 
     /// Removes `claude-sessions.json`, the session index written for Mobile Agent until
@@ -199,6 +257,10 @@ final class AppModel {
         }
         removeOldSessionIndex()
         removeOldBrowserData()
+        // The list of sessions taken in from Stray, until 0.20.1.
+        try? FileManager.default.removeItem(at: supportDirectory.appendingPathComponent("stray-sessions.json"))
+        noteGroups()
+        startGroupSync()
     }
 
     @discardableResult
@@ -244,67 +306,19 @@ final class AppModel {
     }
 
     /// New tab at the end of a group, starting in the folder of the group's last tab.
-    func newTab(inGroup groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        let cwd = window(wid)?.tabs(in: groupID).last.flatMap { sessions.currentDirectory(of: $0.id) ?? $0.cwd }
-        update(wid) { $0.insert(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), at: .intoGroup(groupID)) }
-    }
-
-    /// Shows a stray session from supermaschine: the tab already on it, else a new
-    /// Ungrouped tab, through the same path as Reconnect after a restart (the tab is
-    /// given the ssh reference and `resumeAgent` types it). Opening doesn't adopt it:
-    /// it stays under Stray until its tab goes into a group or is kept in Ungrouped.
-    func openStray(_ session: RemoteTmuxSession, in windowID: UUID) {
-        if let (wid, tabID) = strayTab(named: session.name) {
-            select(tabID)
-            if wid != windowID { windows?.focusWindow(for: wid) }
+    /// A group no window has a tab in opens it in `windowID`.
+    func newTab(inGroup groupID: UUID, window windowID: UUID? = nil) {
+        guard let wid = layout.windowID(containingGroup: groupID) else {
+            guard let windowID, let group = group(groupID) else { return }
+            let tab = TerminalTab(cwd: TerminalSession.homeDirectory)
+            mutate {
+                $0.update(windowID) { $0.addTab(tab, nextToActive: false) }
+                $0.place(tab: tab.id, in: group, select: true)
+            }
             return
         }
-        guard window(windowID) != nil else { return }
-        var tab = TerminalTab(autoTitle: session.name, cwd: TerminalSession.homeDirectory)
-        tab.remoteSession = StraySessions.attachRef(session.name)
-        update(windowID) { $0.addTab(tab, nextToActive: false) }
-        resumeAgent(tab.id)
-    }
-
-    /// Takes a stray in without a group: opens it if no tab has it yet, then adopts it.
-    func keepStrayInUngrouped(_ session: RemoteTmuxSession, in windowID: UUID) {
-        if strayTab(named: session.name) == nil { openStray(session, in: windowID) }
-        stray.adopt([session.name])
-    }
-
-    /// The tab (and its window) attached to, or reconnecting to, this session on supermaschine.
-    func strayTab(named name: String) -> (UUID, UUID)? {
-        for w in layout.windows {
-            if let t = w.tabs.first(where: { StraySessions.sessions(of: $0, live: liveRemote).contains(name) }) {
-                return (w.id, t.id)
-            }
-        }
-        return nil
-    }
-
-    /// The stray session this tab shows, if it shows one.
-    func straySession(of tabID: UUID) -> RemoteTmuxSession? {
-        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return nil }
-        let names = StraySessions.sessions(of: tab, live: liveRemote)
-        return stray.sessions.first { names.contains($0.name) }
-    }
-
-    /// Lists supermaschine's sessions again (see StraySessionStore).
-    func refreshStray(force: Bool = false) {
-        stray.refresh(adoptedByTabs: { [weak self] in self?.groupedStraySessions ?? [] }, force: force)
-    }
-
-    /// Sessions on supermaschine whose tab (in any window, closed ones too) is in a group.
-    private var groupedStraySessions: Set<String> {
-        StraySessions.groupedSessions((layout.windows + layout.closedWindows).flatMap(\.tabs), live: liveRemote)
-    }
-
-    /// Every move into a group goes through `mutate`: its session is taken in then.
-    private func adoptGroupedStrays() {
-        guard !stray.sessions.isEmpty else { return }
-        let grouped = groupedStraySessions
-        if stray.sessions.contains(where: { grouped.contains($0.name) }) { stray.adopt(grouped) }
+        let cwd = window(wid)?.tabs(in: groupID).last.flatMap { sessions.currentDirectory(of: $0.id) ?? $0.cwd }
+        update(wid) { $0.insert(TerminalTab(cwd: cwd ?? TerminalSession.homeDirectory), at: .intoGroup(groupID)) }
     }
 
     func select(_ tabID: UUID) {
@@ -374,8 +388,8 @@ final class AppModel {
     }
 
     func addTab(_ tabID: UUID, toGroup groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        closeIfEmptied(mutateReturning { $0.moveTab(tabID, toWindow: wid, at: .intoGroup(groupID)) })
+        guard let group = group(groupID) else { return }
+        closeIfEmptied(mutateReturning { $0.place(tab: tabID, in: group, select: true) })
     }
 
     func removeFromGroup(_ tabID: UUID) {
@@ -384,7 +398,12 @@ final class AppModel {
     }
 
     func updateGroup(_ groupID: UUID, _ change: (inout TabGroup) -> Void) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
+        guard let wid = layout.windowID(containingGroup: groupID) else {
+            guard var g = group(groupID) else { return }
+            change(&g)
+            changeShared { $0.set(g) }
+            return
+        }
         update(wid) { $0.updateGroup(groupID, change) }
     }
 
@@ -393,17 +412,24 @@ final class AppModel {
         update(wid) { $0.toggleCollapsed(groupID) }
     }
 
+    /// Removes a group, here and on the other devices; what was in it is ungrouped.
     func ungroup(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID) else { return }
-        update(wid) { $0.ungroup(groupID) }
+        if let wid = layout.windowID(containingGroup: groupID) { update(wid) { $0.ungroup(groupID) } }
+        changeShared { $0.removeGroup(groupID) }
     }
 
     func closeGroup(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else { return }
+        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else {
+            return ungroup(groupID)
+        }
         let members = w.tabs(in: groupID)
         let busy = members.compactMap { sessions.runningCommand(of: $0.id) }
         guard Confirm.close(what: "this group", runningCommands: busy, in: NSApp.keyWindow) else { return }
         members.forEach { closeTab($0.id) }
+        // Sessions still running on supermaschine keep the group; with none, it goes too.
+        let left = host.unreachable ? !shared.sessions.values.allSatisfy { $0 != groupID }
+                                    : host.sessions.contains { shared.group(of: $0.name) == groupID }
+        if !left { ungroup(groupID) }
     }
 
     func moveGroupToNewWindow(_ groupID: UUID) {
@@ -452,6 +478,7 @@ final class AppModel {
         switch payload {
         case .tab(let id): sourceID = windowID(containingTab: id)
         case .group(let id): sourceID = layout.windowID(containingGroup: id)
+        case .session: sourceID = nil
         }
         guard let sourceID, let source = window(sourceID) else { return }
         let size = source.frame.map { CGSize(width: $0.width, height: $0.height) } ?? CGSize(width: 820, height: 520)
@@ -461,6 +488,7 @@ final class AppModel {
         switch payload {
         case .tab: movesEverything = source.tabs.count == 1
         case .group(let g): movesEverything = source.tabs.allSatisfy { $0.groupID == g }
+        case .session: return
         }
         if movesEverything {
             update(sourceID) { $0.frame = frame }
@@ -471,6 +499,7 @@ final class AppModel {
         switch payload {
         case .tab(let id): mutate { result = $0.detachTab(id, frame: frame) }
         case .group(let id): mutate { result = $0.detachGroup(id, frame: frame) }
+        case .session: return
         }
         if let result { windows?.openWindow(for: result.newWindow); closeIfEmptied(result.emptied) }
     }
@@ -480,17 +509,39 @@ final class AppModel {
         currentDrag = nil
         switch payload {
         case .tab(let id):
-            closeIfEmptied(mutateReturning { $0.moveTab(id, toWindow: windowID, at: target) })
+            if case .intoGroup(let g) = target, layout.windowID(containingGroup: g) == nil {
+                guard let group = group(g) else { return }
+                closeIfEmptied(mutateReturning { $0.place(tab: id, in: group, window: windowID, select: true) })
+            } else {
+                closeIfEmptied(mutateReturning { $0.moveTab(id, toWindow: windowID, at: target) })
+            }
         case .group(let id):
-            closeIfEmptied(mutateReturning { $0.moveGroup(id, toWindow: windowID, at: target) })
+            let (other, before): (UUID?, Bool) = switch target {
+            case .beforeGroup(let g): (g, true)
+            case .afterGroup(let g): (g, false)
+            default: (nil, false)
+            }
+            // A group without tabs has no place in the strip, only in the list.
+            if let other, layout.windowID(containingGroup: id) == nil || layout.windowID(containingGroup: other) == nil {
+                changeShared { $0.moveGroup(id, before: before, other) }
+            } else {
+                closeIfEmptied(mutateReturning { $0.moveGroup(id, toWindow: windowID, at: target) })
+            }
+        case .session(let name):
+            let group: UUID? = switch target {
+            case .intoGroup(let g): g
+            case .beforeTab(let t), .afterTab(let t): window(windowID)?.tab(t)?.groupID
+            case .beforeGroup, .afterGroup, .end: nil
+            }
+            moveSession(name, to: group)
         }
         windows?.focusWindow(for: windowID)
     }
 
     private func mutateReturning<T>(_ change: (inout AppLayout) -> T) -> T {
-        let result = change(&layout)
-        scheduleSave()
-        return result
+        var result: T?
+        mutate { result = change(&$0) }
+        return result!
     }
 
     // MARK: - Indicators

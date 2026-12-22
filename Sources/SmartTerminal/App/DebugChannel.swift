@@ -151,13 +151,12 @@ final class DebugChannel {
                 try? png.write(to: URL(fileURLWithPath: a1))
             }
         case "category":
-            // Picks a groups-column row: category all | ungrouped | stray | <group name>
-            guard let w = keyWindowID, let win = model.window(w) else { return }
+            // Picks a groups-column row: category all | ungrouped | <group name>
+            guard let w = keyWindowID else { return }
             DebugUI.shared.category = switch a1 {
             case "all": .all
             case "ungrouped": .ungrouped
-            case "stray": .stray
-            default: win.orderedGroups.first { $0.name == a1 }.map { .group($0.id) }
+            default: model.displayedGroups(in: w).first { $0.name == a1 }.map { .group($0.id) }
             }
         case "history":
             // Back or Forward through the tabs shown: history -1|1
@@ -210,6 +209,30 @@ final class DebugChannel {
             for (i, c) in chars.enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
             }
+        case "moveSession":
+            // Drops a session of supermaschine's on a group by name, or ("-") on Ungrouped:
+            // moveSession <session> <group>. Only notes it; nothing is opened.
+            guard let w = keyWindowID else { return }
+            model.performDrop(.session(a1), into: w, at: model.displayedGroups(in: w).first { $0.name == a2 }.map { .intoGroup($0.id) } ?? .end)
+        case "openSession":
+            // Clicks a session of supermaschine's in the list: attaches to it for real.
+            if let w = keyWindowID { model.openSession(a1, in: w) }
+        case "tabToGroup":
+            // Drops the active tab on a group by name.
+            guard let w = keyWindowID, let t = activeTab,
+                  let g = model.displayedGroups(in: w).first(where: { $0.name == a1 }) else { return }
+            model.performDrop(.tab(t.id), into: w, at: .intoGroup(g.id))
+        case "deleteGroup":
+            if let w = keyWindowID, let g = model.displayedGroups(in: w).first(where: { $0.name == a1 }) { model.ungroup(g.id) }
+        case "dumpGroups":
+            // The shared groups and what each list shows beyond the tabs.
+            guard let w = keyWindowID else { return }
+            var out = model.displayedGroups(in: w).map { g in
+                "\(g.name) [\(g.color.rawValue)] tabs=\(model.window(w)?.tabs(in: g.id).count ?? 0) unopened="
+                    + model.unopenedSessions(in: .group(g.id), window: w).map(\.name).joined(separator: ",")
+            }
+            out.append("Ungrouped unopened=\(model.unopenedSessions(in: .ungrouped, window: w).count) host=\(model.host.sessions.count) unreachable=\(model.host.unreachable)")
+            try? out.joined(separator: "\n").write(toFile: a1, atomically: true, encoding: .utf8)
         case "dump":
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]

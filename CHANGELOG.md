@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.21.0] - 2026-12-22
+- Stray is gone: a session on supermaschine that is in no group is in Ungrouped, whether or not a tab is open on it. Sessions that aren't open are listed (dimmer) after the tabs, in their own group, in Ungrouped and in All Sessions. Click one to open it; drag it to a group, or use its menu, to file it without opening it.
+- Groups are shared with the iPhone and iPad over iCloud: names, colours, order, and which supermaschine session is in which. Local tabs stay on the Mac; their groups show elsewhere without them. Changes made on two devices at once are combined, and groups with the same name become one on the first sync. Needs a build signed with an iCloud profile (`scripts/icloud-profile.sh`).
+- A group stays when its last tab closes or leaves; Ungroup removes it, on every device. Closing a tab leaves its supermaschine session in its group. Close Group also removes the group when no session is left in it.
+- ⌘1–9 in the columns layout count groups as the list shows them, including ones without a tab.
+
+## [iPad 0.7.0] - 2026-12-22
+- iPad/iPhone: groups are shared with the Mac over iCloud (see 0.21.0). iSH+ sessions keep their group on the device.
+- iPad/iPhone: no more Stray; every session in no group is in Ungrouped, and All Sessions lists all of them.
+
+## [Android 0.5.0] - 2026-12-22
+- Android: no more Stray, as on the iPad. Groups stay on the device: there is no iCloud on Android.
+
 ## [0.20.1] - 2026-12-22
 - Mouse and focus reporting left on by a program that went away (an ssh to tmux that dropped) is switched off when the shell is back in front, so mouse moves are no longer typed at the prompt as `35;116;1M…`. zsh tabs do it at every prompt; other shells within a poll.
 

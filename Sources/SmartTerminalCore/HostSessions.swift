@@ -38,10 +38,10 @@ public struct RemoteTmuxSession: Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// tmux sessions on supermaschine this app never opened: started by cc-super in
-/// another terminal, a script, or the iPad and Android apps. They show in the
-/// sidebar's Stray entry until a tab attaches to one.
-public enum StraySessions {
+/// supermaschine's tmux sessions, whoever started them: cc-super in another terminal,
+/// a script, the iPad and Android apps. The ones no tab shows are listed too, in their
+/// group or in Ungrouped.
+public enum HostSessions {
     /// The host whose sessions are watched.
     public static let host = "supermaschine"
 
@@ -52,14 +52,7 @@ public enum StraySessions {
         return d == host || d == host + "-lan"
     }
 
-    /// The host's sessions that tabs in a group are attached to (`live`, the ssh client
-    /// in front now) or would reconnect to: putting a tab in a group takes its session
-    /// in. An ungrouped tab doesn't.
-    public static func groupedSessions(_ tabs: [TerminalTab], live: [UUID: RemoteSessionRef]) -> Set<String> {
-        Set(tabs.filter { $0.groupID != nil }.flatMap { sessions(of: $0, live: live) })
-    }
-
-    /// The host's session names a tab refers to, live or saved.
+    /// The host's session names a tab refers to, live first, then saved.
     public static func sessions(of tab: TerminalTab, live: [UUID: RemoteSessionRef]) -> [String] {
         [live[tab.id], tab.remoteSession].compactMap { $0 }
             .filter { isHost($0.host) }.compactMap(\.session)
@@ -84,52 +77,5 @@ public enum StraySessions {
             "ssh", host, "-t",
             "tmux new-session -A -s \(AgentSessionRef.shellQuote(name)) 'cd ~/codeable && claude --dangerously-skip-permissions'",
         ])
-    }
-}
-
-/// The sessions this app has taken in, persisted: there before it started watching,
-/// moved into a group in a tab, or kept in Ungrouped on purpose. Merely opening a
-/// stray in a tab doesn't take it in; it stays under Stray until one of those.
-public struct StrayLedger: Codable, Equatable, Sendable {
-    /// Set by the first listing that came through: everything on the host then counts
-    /// as already in use, so the Stray entry doesn't fill up with it on day one.
-    public var migrated: Bool
-    public var adopted: Set<String>
-
-    public init(migrated: Bool = false, adopted: Set<String> = []) {
-        self.migrated = migrated; self.adopted = adopted
-    }
-
-    /// Takes in a listing: on the first one every session is adopted; after that, the
-    /// ones `adoptedByTabs` (see `groupedSessions`) are. Names gone from the host are
-    /// forgotten, so the set doesn't grow forever and a new session that reuses a name
-    /// counts as new. Returns the strays, most recently active first.
-    public mutating func reconcile(listed: [RemoteTmuxSession], adoptedByTabs: Set<String>) -> [RemoteTmuxSession] {
-        let names = Set(listed.map(\.name))
-        if !migrated {
-            adopted.formUnion(names)
-            migrated = true
-        }
-        adopted = adopted.intersection(names).union(adoptedByTabs.intersection(names))
-        return listed.filter { !adopted.contains($0.name) }.sorted { $0.activity > $1.activity }
-    }
-
-    /// Adds names; whether any was new.
-    @discardableResult
-    public mutating func adopt(_ names: Set<String>) -> Bool {
-        let before = adopted.count
-        adopted.formUnion(names)
-        return adopted.count != before
-    }
-
-    public static func load(from url: URL) -> StrayLedger? {
-        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(StrayLedger.self, from: $0) }
-    }
-
-    public func save(to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(self).write(to: url, options: .atomic)
     }
 }

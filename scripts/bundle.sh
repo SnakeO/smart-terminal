@@ -89,6 +89,24 @@ PLIST
 # A stable signing identity keeps macOS privacy grants (Automation, notifications)
 # across rebuilds; an ad-hoc signature changes every build and re-prompts.
 IDENTITY="${SMART_TERMINAL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
+# iCloud (the shared groups) needs a provisioning profile inside the app: with the
+# entitlement but no profile, macOS refuses to launch it. So it goes in only when there
+# is one for this identity (scripts/icloud-profile.sh); without, groups stay on this Mac.
+ENTITLEMENTS="$(mktemp)"
+trap 'rm -f "$ENTITLEMENTS"' EXIT
+cp SmartTerminal.entitlements "$ENTITLEMENTS"
+ICLOUD=0
+if [[ $CONFIG == release && -n "$IDENTITY" && "$IDENTITY" != - ]]; then
+    PROFILE_FILE="$(scripts/find-profile.py "$BUNDLE_ID" "$IDENTITY")"
+    if [[ -n "$PROFILE_FILE" ]]; then
+        cp "$PROFILE_FILE" "$APP/Contents/embedded.provisionprofile"
+        TEAM="$(security cms -D -i "$PROFILE_FILE" | plutil -extract TeamIdentifier.0 raw -o - -)"
+        /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $TEAM.$BUNDLE_ID" \
+            -c "Add :com.apple.developer.team-identifier string $TEAM" \
+            -c "Add :com.apple.developer.ubiquity-kvstore-identifier string $TEAM.$BUNDLE_ID" "$ENTITLEMENTS" >/dev/null
+        ICLOUD=1
+    fi
+fi
 # Inside out: the MCP server, then the app.
 sign_all() {
     local id="$1" hardened="$2"
@@ -96,16 +114,17 @@ sign_all() {
     [[ $hardened == 1 ]] && base+=(--options runtime --timestamp)
     codesign "${base[@]}" --identifier "$BUNDLE_ID.mcp" "$APP/Contents/MacOS/smart-terminal-mcp" || return 1
     local app_flags=("${base[@]}")
-    [[ $hardened == 1 ]] && app_flags+=(--entitlements SmartTerminal.entitlements)
+    [[ $hardened == 1 || $ICLOUD == 1 ]] && app_flags+=(--entitlements "$ENTITLEMENTS")
     codesign "${app_flags[@]}" "$APP"
 }
 HARDENED="${SMART_TERMINAL_HARDENED:-0}"   # distribution: hardened runtime + timestamp (notarization)
 if [[ -n "$IDENTITY" ]] && sign_all "$IDENTITY" "$HARDENED"; then
     echo "==> signed with: $IDENTITY"
 else
+    rm -f "$APP/Contents/embedded.provisionprofile"; ICLOUD=0 # ad-hoc can't use it
     sign_all - 0 >/dev/null 2>&1
     echo "==> signed ad-hoc"
 fi
-echo "==> $APP ($CONFIG, v$VERSION)"
+echo "==> $APP ($CONFIG, v$VERSION, groups over iCloud: $([[ $ICLOUD == 1 ]] && echo yes || echo no))"
 [[ $OPEN == 1 ]] && open "$APP"
 exit 0

@@ -14,17 +14,16 @@ enum TabLayout: String {
     }
 }
 
-/// What the left column has selected; the middle column lists its tabs.
-/// `stray` lists tmux sessions on supermaschine instead, which aren't tabs yet.
+/// What the left column has selected; the middle column lists its tabs, and
+/// supermaschine's sessions that belong there but aren't open in a tab.
 enum TabCategory: Hashable {
-    case all, ungrouped, group(UUID), stray
+    case all, ungrouped, group(UUID)
 
     func contains(_ tab: TerminalTab) -> Bool {
         switch self {
         case .all: true
         case .ungrouped: tab.groupID == nil
         case .group(let g): tab.groupID == g
-        case .stray: false
         }
     }
 }
@@ -47,7 +46,7 @@ struct TabSidebarLayout<Detail: View>: View {
             CategoryList(windowID: windowID, model: model, selection: $category)
                 .navigationSplitViewColumnWidth(min: 140, ideal: 170, max: 260)
         } content: {
-            SessionList(windowID: windowID, model: model, category: resolved(category, in: window))
+            SessionList(windowID: windowID, model: model, category: resolved(category))
                 .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 440)
         } detail: {
             // The terminal wins over the lists when the window is narrow.
@@ -67,9 +66,7 @@ struct TabSidebarLayout<Detail: View>: View {
         // A tab chosen elsewhere (⌘], a notification, a drop) brings its category along.
         .onChange(of: window?.activeTabID, initial: true) { _, _ in
             guard let tab = model.window(windowID)?.activeTab else { return }
-            // A stray just opened (or picked again) from Stray: stay there, it's still listed.
-            let showsStray = category == .stray && model.straySession(of: tab.id) != nil
-            if !showsStray, !resolved(category, in: model.window(windowID)).contains(tab) {
+            if !resolved(category).contains(tab) {
                 category = tab.groupID.map { .group($0) } ?? .ungrouped
             }
             remember(tab)
@@ -93,10 +90,10 @@ struct TabSidebarLayout<Detail: View>: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        // supermaschine's tmux sessions for the Stray entry, also only while on screen.
+        // supermaschine's tmux sessions, also only while on screen.
         .task(id: windowID) {
             while !Task.isCancelled {
-                model.refreshStray()
+                model.host.refresh()
                 try? await Task.sleep(for: .seconds(10))
             }
         }
@@ -104,7 +101,6 @@ struct TabSidebarLayout<Detail: View>: View {
         // Picking a category shows the session last shown in it (else its first), so
         // the terminal matches the list.
         .onChange(of: category) { _, new in
-            if new == .stray { model.refreshStray(force: true) }
             guard let w = model.window(windowID), let active = w.activeTab, !new.contains(active) else { return }
             let last = lastTab[new].flatMap { w.tab($0) }.flatMap { new.contains($0) ? $0 : nil }
             guard let pick = last ?? w.tabs.first(where: new.contains) else { return }
@@ -121,8 +117,8 @@ struct TabSidebarLayout<Detail: View>: View {
     }
 
     /// A group that no longer exists falls back to everything.
-    private func resolved(_ c: TabCategory, in window: WindowLayout?) -> TabCategory {
-        if case .group(let g) = c, window?.group(g) == nil { return .all }
+    private func resolved(_ c: TabCategory) -> TabCategory {
+        if case .group(let g) = c, !model.displayedGroups(in: windowID).contains(where: { $0.id == g }) { return .all }
         return c
     }
 }
@@ -181,34 +177,29 @@ private struct CategoryList: View {
         let window = model.window(windowID)
         let tabs = window?.tabs ?? []
         let ungrouped = tabs.filter { $0.groupID == nil }
+        let unopened = model.unopenedSessions(in: .ungrouped, window: windowID).count
         // Plain rows, not a selection List: the group rows' double-click and drag
         // handlers swallowed List's single click, so groups couldn't be picked.
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
-                CategoryRow(title: "All Sessions", icon: .symbol("rectangle.stack"), tabs: tabs, model: model,
+                CategoryRow(title: "All Sessions", icon: .symbol("rectangle.stack"), tabs: tabs,
+                            unopened: model.unopenedSessions(in: .all, window: windowID).count, model: model,
                             selected: selection == .all) { selection = .all }
                 Text("Groups")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 2)
-                ForEach(window?.orderedGroups ?? []) { group in
+                ForEach(model.displayedGroups(in: windowID)) { group in
                     GroupCategoryRow(windowID: windowID, group: group,
-                                     tabs: window?.tabs(in: group.id) ?? [], model: model,
+                                     tabs: window?.tabs(in: group.id) ?? [],
+                                     unopened: model.unopenedSessions(in: .group(group.id), window: windowID).count, model: model,
                                      selected: selection == .group(group.id)) { selection = .group(group.id) }
                 }
-                if !ungrouped.isEmpty {
-                    CategoryRow(title: "Ungrouped", icon: .symbol("terminal"), tabs: ungrouped, model: model,
+                if !ungrouped.isEmpty || unopened > 0 || model.currentDrag != nil || selection == .ungrouped {
+                    CategoryRow(title: "Ungrouped", icon: .symbol("terminal"), tabs: ungrouped, unopened: unopened, model: model,
                                 selected: selection == .ungrouped) { selection = .ungrouped }
                         .onDrop(of: [.smartTerminalTab, .smartTerminalGroup],
                                 delegate: StripDropDelegate(windowID: windowID, model: model) { _ in .end })
-                }
-                // Last, and only when there is something to take in (or it is the one picked).
-                let strays = model.stray.sessions.count
-                if strays > 0 || selection == .stray {
-                    CategoryRow(title: "Stray", icon: .symbol("questionmark.folder"), tabs: [], count: strays,
-                                model: model, selected: selection == .stray) { selection = .stray }
-                        .help("tmux sessions on \(StraySessions.host) no tab here has opened")
-                        .padding(.top, 8)
                 }
             }
             // Straight under the traffic lights, as Mail's sidebar starts. (Only the
@@ -248,8 +239,8 @@ private struct CategoryRow: View {
     let title: String
     let icon: CategoryIcon
     let tabs: [TerminalTab]
-    /// Shown instead of the tabs' count (Stray lists sessions, not tabs).
-    var count: Int?
+    /// Sessions on supermaschine that belong here and no tab shows; counted with the tabs.
+    var unopened = 0
     let model: AppModel
     let selected: Bool
     var dimmed = false
@@ -272,7 +263,7 @@ private struct CategoryRow: View {
                 Circle().fill(ClaudeGlyph.claudeOrange).frame(width: 7, height: 7)
                     .help("A session here needs you")
             }
-            Text("\(count ?? tabs.count)")
+            Text("\(tabs.count + unopened)")
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
@@ -298,6 +289,7 @@ private struct GroupCategoryRow: View {
     let windowID: UUID
     let group: TabGroup
     let tabs: [TerminalTab]
+    let unopened: Int
     let model: AppModel
     let selected: Bool
     let select: () -> Void
@@ -308,7 +300,7 @@ private struct GroupCategoryRow: View {
 
     var body: some View {
         CategoryRow(title: group.name.isEmpty ? "Unnamed \(group.color.displayName) Group" : group.name,
-                    icon: .color(group.color.color), tabs: tabs, model: model,
+                    icon: .color(group.color.color), tabs: tabs, unopened: unopened, model: model,
                     selected: selected, dimmed: group.name.isEmpty, select: select,
                     doubleClick: { model.editingGroupID = group.id })
             .overlay {
@@ -331,7 +323,7 @@ private struct GroupCategoryRow: View {
             .onDrop(of: [.smartTerminalTab, .smartTerminalGroup],
                     delegate: StripDropDelegate(windowID: windowID, model: model) { point in
                         switch model.currentDrag {
-                        case .tab: .intoGroup(group.id)
+                        case .tab, .session: .intoGroup(group.id)
                         case .group(let dragged): dragged == group.id ? nil
                             : point.y < 15 ? .beforeGroup(group.id) : .afterGroup(group.id)
                         case nil: nil
@@ -474,29 +466,41 @@ private struct SessionList: View {
     var body: some View {
         let window = model.window(windowID)
         let tabs = (window?.tabs ?? []).filter(category.contains)
+        let unopened = model.unopenedSessions(in: category, window: windowID)
         // A plain stack, not a List: List's own click handling fought the rows'
         // drag and hover handlers, so a click only selected when it landed just right.
         VStack(spacing: 0) {
-            header(window, count: category == .stray ? model.stray.sessions.count : tabs.count)
-            if category == .stray {
-                StrayList(windowID: windowID, model: model)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(tabs.enumerated()), id: \.element.id) { i, tab in
-                            let active = window?.activeTabID == tab.id
-                            SessionRow(windowID: windowID, tab: tab,
-                                       group: category == .all ? tab.groupID.flatMap { window?.group($0) } : nil,
-                                       isActive: active, model: model)
-                            // Mail's hairlines between rows, left out next to the selection.
-                            if i + 1 < tabs.count, !active, window?.activeTabID != tabs[i + 1].id {
-                                Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
-                            }
+            header(count: tabs.count + unopened.count)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(tabs.enumerated()), id: \.element.id) { i, tab in
+                        let active = window?.activeTabID == tab.id
+                        SessionRow(windowID: windowID, tab: tab,
+                                   group: category == .all ? tab.groupID.flatMap { window?.group($0) } : nil,
+                                   isActive: active, model: model)
+                        // Mail's hairlines between rows, left out next to the selection.
+                        let last = i + 1 == tabs.count
+                        if !active, last ? !unopened.isEmpty : window?.activeTabID != tabs[i + 1].id {
+                            Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 10).padding(.bottom, 8)
+                    ForEach(Array(unopened.enumerated()), id: \.element.id) { i, session in
+                        UnopenedRow(windowID: windowID, session: session,
+                                    group: category == .all ? model.shared.group(of: session.name).flatMap(model.group) : nil,
+                                    model: model)
+                        if i + 1 < unopened.count {
+                            Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
+                        }
+                    }
+                    if category == .ungrouped, model.host.unreachable {
+                        Text("\(HostSessions.host) can’t be reached, so its sessions aren’t listed.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                    }
                 }
+                .padding(.horizontal, 10)
+                .padding(.top, 10).padding(.bottom, 8)
             }
         }
         .background { if let palette { palette.list.ignoresSafeArea() } }
@@ -516,22 +520,16 @@ private struct SessionList: View {
     }
 
     /// Mail's list header: big title, a count below it, and grouped glass buttons.
-    private func header(_ window: WindowLayout?, count: Int) -> some View {
+    private func header(count: Int) -> some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title(window)).font(.title3.weight(.bold)).lineLimit(1)
+                Text(title).font(.title3.weight(.bold)).lineLimit(1)
                 Text(count == 1 ? "1 session" : "\(count) sessions")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             GlassGroup {
-                if category == .stray {
-                    HeaderButton(symbol: "arrow.clockwise", help: "List \(StraySessions.host)’s Sessions Again") {
-                        model.refreshStray(force: true)
-                    }
-                } else {
-                    HeaderButton(symbol: "plus", help: "New Tab Here (⌘T)", action: newTab)
-                }
+                HeaderButton(symbol: "plus", help: "New Tab Here (⌘T)", action: newTab)
             }
         }
         // Collapsed sidebar: the traffic lights and the toggle sit where the title would.
@@ -541,20 +539,19 @@ private struct SessionList: View {
         .frame(height: TabSidebarMetrics.headerHeight, alignment: .top)
     }
 
-    private func title(_ window: WindowLayout?) -> String {
+    private var title: String {
         switch category {
         case .all: "All Sessions"
         case .ungrouped: "Ungrouped"
         case .group(let g):
-            window?.group(g).map { $0.name.isEmpty ? "Unnamed \($0.color.displayName) Group" : $0.name } ?? ""
-        case .stray: "Stray"
+            model.group(g).map { $0.name.isEmpty ? "Unnamed \($0.color.displayName) Group" : $0.name } ?? ""
         }
     }
 
     private func newTab() {
         switch category {
-        case .group(let g): model.newTab(inGroup: g)
-        case .all, .ungrouped, .stray: model.newTab(in: windowID, nextToActive: false)
+        case .group(let g): model.newTab(inGroup: g, window: windowID)
+        case .all, .ungrouped: model.newTab(in: windowID, nextToActive: false)
         }
     }
 }
@@ -729,90 +726,76 @@ private struct SessionRow: View {
     }
 }
 
-/// The Stray entry's list: supermaschine's tmux sessions no tab has opened. A click
-/// opens one as a new Ungrouped tab (and the groups column follows it there).
-private struct StrayList: View {
+/// A session on supermaschine no tab here shows: its name, then folder, last activity,
+/// and whether a client elsewhere (the iPad, another terminal) is attached. A click
+/// opens it in a new tab; dragged, it joins a group without opening.
+private struct UnopenedRow: View {
     let windowID: UUID
-    let model: AppModel
-    @Environment(\.panelPalette) private var palette
-
-    var body: some View {
-        let sessions = model.stray.sessions
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if sessions.isEmpty {
-                    Text(model.stray.unreachable ? "\(StraySessions.host) can’t be reached." : "No stray sessions.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                }
-                ForEach(Array(sessions.enumerated()), id: \.element.id) { i, session in
-                    let tab = model.strayTab(named: session.name)
-                    StrayRow(session: session, isOpen: tab != nil,
-                             isActive: tab.map { model.window($0.0)?.activeTabID == $0.1 } ?? false) {
-                        model.openStray(session, in: windowID)
-                    }
-                    .contextMenu {
-                        Button(tab == nil ? "Open in New Tab" : "Show Tab") { model.openStray(session, in: windowID) }
-                        Button("Keep in Ungrouped") { model.keepStrayInUngrouped(session, in: windowID) }
-                            .help("Stop listing it under Stray without putting its tab in a group")
-                    }
-                    if i + 1 < sessions.count {
-                        Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
-                    }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 10).padding(.bottom, 8)
-        }
-    }
-}
-
-/// A stray session: its name, then folder, last activity, and whether a client
-/// elsewhere (the iPad, another terminal) is attached.
-private struct StrayRow: View {
     let session: RemoteTmuxSession
-    /// A tab here already shows it (it stays listed until it goes into a group).
-    let isOpen: Bool
-    /// That tab is the one on screen.
-    let isActive: Bool
-    let open: () -> Void
+    /// Shown as a color bar in "All Sessions", as on the tabs' rows.
+    let group: TabGroup?
+    let model: AppModel
     @State private var hovering = false
-    @Environment(\.panelPalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                Text(session.name).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                if isOpen {
-                    TmuxPill(label: "open", help: "A tab here shows it; put the tab in a group to stop listing it here",
-                             onAccent: false)
-                }
-                if session.attached > 0 {
-                    TmuxPill(label: "attached elsewhere",
-                             help: session.attached == 1 ? "1 client attached" : "\(session.attached) clients attached",
-                             onAccent: false)
-                }
+        HStack(alignment: .top, spacing: 8) {
+            if let group {
+                Capsule().fill(group.color.color).frame(width: 3)
             }
-            HStack(spacing: 4) {
-                Text(session.displayPath).lineLimit(1).truncationMode(.head).layoutPriority(-1)
-                Text("·")
-                Text(session.activity, format: .relative(presentation: .named))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(session.name).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    if session.attached > 0 {
+                        TmuxPill(label: "attached elsewhere",
+                                 help: session.attached == 1 ? "1 client attached" : "\(session.attached) clients attached",
+                                 onAccent: false)
+                    }
+                }
+                HStack(spacing: 4) {
+                    Text(session.displayPath).lineLimit(1).truncationMode(.head).layoutPriority(-1)
+                    Text("·")
+                    Text(session.activity, format: .relative(presentation: .named))
+                }
+                .font(.callout).lineLimit(1)
             }
-            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            .foregroundStyle(.secondary) // dimmer than a tab: nothing is open here yet
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isActive ? (palette.map { AnyShapeStyle($0.selectionSoft) } ?? AnyShapeStyle(.selection))
-                               : AnyShapeStyle(Color.primary.opacity(hovering ? 0.06 : 0)))
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(hovering ? 0.06 : 0))
         }
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
-        .onTapGesture(perform: open)
-        .help(isOpen ? "Show “\(session.name)”" : "Open “\(session.name)” in a new tab")
+        .onChange(of: model.currentDrag) { _, _ in hovering = false }
+        .onTapGesture { model.openSession(session.name, in: windowID) }
+        .help("Open “\(session.name)” on \(HostSessions.host) in a new tab")
+        .contextMenu {
+            Button("Open in New Tab") { model.openSession(session.name, in: windowID) }
+            Divider()
+            let current = model.shared.group(of: session.name)
+            Button("Add to New Group") { model.createGroup(withSession: session.name) }
+            let others = model.displayedGroups(in: windowID).filter { $0.id != current }
+            if !others.isEmpty {
+                Menu("Add to Group") {
+                    ForEach(others) { g in
+                        Button(g.name.isEmpty ? "Unnamed \(g.color.displayName) Group" : g.name) {
+                            model.moveSession(session.name, to: g.id)
+                        }
+                    }
+                }
+            }
+            if current != nil { Button("Remove from Group") { model.moveSession(session.name, to: nil) } }
+        }
+        .onDrag {
+            model.beginDrag(.session(session.name))
+            return NSItemProvider(item: session.name as NSString, typeIdentifier: UTType.smartTerminalTab.identifier)
+        } preview: {
+            Text(session.name).font(.system(size: 12, weight: .medium)).padding(.horizontal, 12)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
+        }
     }
 }
 

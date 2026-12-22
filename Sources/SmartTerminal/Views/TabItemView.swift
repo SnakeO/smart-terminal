@@ -182,7 +182,7 @@ struct TabContextMenu: View {
         }
         Divider()
         Button("Add Tab to New Group") { model.createGroup(with: tab.id) }
-        let otherGroups = (window?.orderedGroups ?? []).filter { $0.id != tab.groupID }
+        let otherGroups = model.displayedGroups(in: windowID).filter { $0.id != tab.groupID }
         if !otherGroups.isEmpty {
             Menu("Add Tab to Group") {
                 ForEach(otherGroups) { g in
@@ -194,9 +194,6 @@ struct TabContextMenu: View {
         }
         if tab.groupID != nil {
             Button("Remove from Group") { model.removeFromGroup(tab.id) }
-        } else if let stray = model.straySession(of: tab.id) {
-            // Listed under Stray until it is in a group, or kept here on purpose.
-            Button("Keep in Ungrouped") { model.keepStrayInUngrouped(stray, in: windowID) }
         }
         if let ref = ClaudeSessionReference(tab: tab, agent: model.agents[tab.id]) {
             Divider()

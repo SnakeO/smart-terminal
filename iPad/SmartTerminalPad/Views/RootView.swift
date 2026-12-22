@@ -49,15 +49,12 @@ struct RootView: View {
                 withAnimation(.snappy) { model.columns = .detailOnly }
             }
         }
-        .onChange(of: model.sessions.map(\.name), initial: true) { _, _ in model.reconcile() }
         .sheet(isPresented: $model.ishSetup) { IshSetupView(model: model) }
         .alert("New Session", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.problem ?? "") }
         .onChange(of: model.category) { _, new in
             // Picking a category shows one of its sessions, so the terminal matches the list.
-            // Not Stray: showing one would attach to it without taking it up.
-            guard new != .stray else { return }
             let list = model.sessions(in: new)
             if !list.contains(where: { $0.name == model.selected }) { model.selected = list.first?.name }
         }
@@ -127,12 +124,6 @@ private struct CategoryList: View {
                             names.forEach { model.move($0, to: nil) }
                             return true
                         }
-                }
-                let stray = model.sessions(in: .stray)
-                if !stray.isEmpty {
-                    // Sessions on the host not taken up here; opening one moves it to Ungrouped.
-                    CategoryRow(title: "Stray", icon: .symbol("tray"), sessions: stray,
-                                selected: model.category == .stray) { model.show(.stray) }
                 }
             }
             .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
@@ -380,7 +371,6 @@ private struct SessionList: View {
         switch model.category {
         case .all: "All Sessions"
         case .ungrouped: "Ungrouped"
-        case .stray: "Stray"
         case .group(let id): model.groups.first { $0.id == id }.map(model.groupTitle) ?? ""
         }
     }
@@ -447,7 +437,6 @@ private struct SessionRow: View {
                     Button(model.groupTitle(g)) { model.move(session.name, to: g.id) }
                 }
                 if group != nil { Button("Remove from Group") { model.move(session.name, to: nil) } }
-                if !model.isAdopted(session.name) { Button("Ungrouped") { model.move(session.name, to: nil) } }
             }
             Divider()
             Button("Close Session…", role: .destructive) { onClose() }

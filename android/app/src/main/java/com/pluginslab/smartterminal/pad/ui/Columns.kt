@@ -91,7 +91,6 @@ import com.pluginslab.smartterminal.pad.remote.RemoteSession
 fun GroupsColumn(model: PadModel, modifier: Modifier) {
     val all = model.sessions(TabCategory.All)
     val ungrouped = model.sessions(TabCategory.Ungrouped)
-    val stray = model.sessions(TabCategory.Stray)
     var refreshing by remember { mutableStateOf(false) }
     Column(modifier.background(Palette.side).windowInsetsPadding(WindowInsets.statusBars)) {
         // Pull down to ask the host now rather than wait for the next poll.
@@ -121,11 +120,6 @@ fun GroupsColumn(model: PadModel, modifier: Modifier) {
             if (ungrouped.isNotEmpty()) item {
                 CategoryRow("Ungrouped", RowIcon.Symbol(Icons.Filled.Terminal), ungrouped.map { it.agent },
                     selected = model.category == TabCategory.Ungrouped) { model.pick(TabCategory.Ungrouped) }
-            }
-            // Sessions this device hasn't taken up (cc-super, scripts, other devices).
-            if (stray.isNotEmpty()) item {
-                CategoryRow("Stray", RowIcon.Symbol(Icons.Filled.Inbox), stray.map { it.agent },
-                    selected = model.category == TabCategory.Stray) { model.pick(TabCategory.Stray) }
             }
         }
         }
@@ -260,7 +254,6 @@ fun SessionsColumn(model: PadModel, portrait: Boolean, modifier: Modifier) {
 private fun categoryTitle(model: PadModel) = when (val c = model.category) {
     TabCategory.All -> "All Sessions"
     TabCategory.Ungrouped -> "Ungrouped"
-    TabCategory.Stray -> "Stray"
     is TabCategory.Group -> model.groups.firstOrNull { it.id == c.id }?.let(model::groupTitle) ?: ""
 }
 
@@ -332,8 +325,6 @@ private fun SessionRow(model: PadModel, s: RemoteSession, showGroup: Boolean, is
                     leadingIcon = { Box(Modifier.size(11.dp).clip(CircleShape).background(Color(g.color.argb))) })
             }
             if (group != null) DropdownMenuItem({ Text("Remove from Group") }, { model.move(s.name, null); moveMenu = false })
-            // Stray: take it up without a group.
-            if (!model.isAdopted(s.name)) DropdownMenuItem({ Text("Ungrouped") }, { model.adoptUngrouped(s.name); moveMenu = false })
         }
     }
 }

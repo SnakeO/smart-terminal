@@ -91,7 +91,7 @@ struct GroupChipView: View {
     /// Group: left half = before, right half = after.
     private func resolveDrop(at point: CGPoint) -> DropTarget? {
         switch model.currentDrag {
-        case .tab:
+        case .tab, .session:
             return point.x < 10 ? .beforeGroup(group.id) : .intoGroup(group.id)
         case .group(let dragged):
             if dragged == group.id { return nil }
@@ -135,14 +135,16 @@ struct GroupEditor: View {
             Divider()
             VStack(alignment: .leading, spacing: 2) {
                 EditorAction("New Tab in Group", "plus") {
-                    model.editingGroupID = nil; model.newTab(inGroup: group.id)
+                    model.editingGroupID = nil; model.newTab(inGroup: group.id, window: windowID)
                 }
                 EditorAction("Ungroup", "rectangle.dashed") { model.editingGroupID = nil; model.ungroup(group.id) }
-                EditorAction("Move Group to New Window", "macwindow.badge.plus") {
-                    model.editingGroupID = nil; model.moveGroupToNewWindow(group.id)
-                }
-                EditorAction("Close Group", "xmark", role: .destructive) {
-                    model.editingGroupID = nil; model.closeGroup(group.id)
+                if model.window(windowID)?.group(group.id) != nil { // not for a group without tabs
+                    EditorAction("Move Group to New Window", "macwindow.badge.plus") {
+                        model.editingGroupID = nil; model.moveGroupToNewWindow(group.id)
+                    }
+                    EditorAction("Close Group", "xmark", role: .destructive) {
+                        model.editingGroupID = nil; model.closeGroup(group.id)
+                    }
                 }
             }
         }
@@ -188,8 +190,11 @@ struct GroupContextMenu: View {
     let model: AppModel
 
     var body: some View {
+        let hasTabs = model.window(windowID)?.group(group.id) != nil
         Button("Edit Group…") { model.editingGroupID = group.id }
-        Button(group.isCollapsed ? "Expand Group" : "Collapse Group") { model.toggleCollapsed(group.id) }
+        if hasTabs {
+            Button(group.isCollapsed ? "Expand Group" : "Collapse Group") { model.toggleCollapsed(group.id) }
+        }
         Menu("Color") {
             ForEach(GroupColor.allCases, id: \.self) { c in
                 Button(c.displayName) { model.updateGroup(group.id) { $0.color = c } }
@@ -197,8 +202,10 @@ struct GroupContextMenu: View {
         }
         Divider()
         Button("Ungroup") { model.ungroup(group.id) }
-        Button("Move Group to New Window") { model.moveGroupToNewWindow(group.id) }
-        Divider()
-        Button("Close Group") { model.closeGroup(group.id) }
+        if hasTabs {
+            Button("Move Group to New Window") { model.moveGroupToNewWindow(group.id) }
+            Divider()
+            Button("Close Group") { model.closeGroup(group.id) }
+        }
     }
 }

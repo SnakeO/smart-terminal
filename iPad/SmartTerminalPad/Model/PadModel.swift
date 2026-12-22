@@ -6,12 +6,12 @@ import SmartTerminalCore
 
 /// What the left column has selected; the middle column lists its sessions.
 enum TabCategory: Hashable {
-    /// `stray`: tmux sessions on the host this device hasn't taken up yet.
-    case all, ungrouped, group(UUID), stray
+    case all, ungrouped, group(UUID)
 }
 
 /// The iPad's own state around the host's tmux sessions: groups, names you gave
-/// them, and which one is in front. Saved on the device.
+/// them, and which one is in front. Saved on the device; the groups are shared with
+/// your other devices over iCloud.
 @MainActor @Observable
 final class PadModel {
     let host = Host(address: "supermaschine", user: "pluginslab")
@@ -100,11 +100,7 @@ final class PadModel {
     /// tmux session name -> group
     private(set) var membership: [String: UUID] = [:]
     private(set) var customTitles: [String: String] = [:]
-    /// Sessions this device has taken up: made here, opened here, or put in a group.
-    /// The rest (cc-super, scripts, other devices) wait under Stray. Nil until the
-    /// first list from the host: then everything already there counts as taken up,
-    /// so the lists don't change under you when this arrives.
-    private var adopted: Set<String>?
+    @ObservationIgnored private var groupSync: GroupSync?
 
     var category: TabCategory = .all
     var selected: String?
@@ -127,8 +123,6 @@ final class PadModel {
     }
 
     /// Picks a session; on iPhone it also goes on to its terminal.
-    /// Opening a stray session doesn't take it up: it stays under Stray until it's
-    /// moved to a group (or to Ungrouped), as each device groups sessions its own way.
     func open(_ session: String) {
         selected = session
         compactColumn = .detail
@@ -154,7 +148,10 @@ final class PadModel {
     private var panes: [String: TerminalPane] = [:]
     let dictation = Dictation()
 
-    init() { load() }
+    init() {
+        load()
+        startGroupSync()
+    }
 
     // MARK: - Sessions
 
@@ -162,45 +159,12 @@ final class PadModel {
 
     func sessions(in c: TabCategory) -> [RemoteSession] {
         sessions.filter { s in
-            let mine = isAdopted(s.name)
             switch c {
-            case .all: return mine
-            case .ungrouped: return mine && membership[s.name] == nil
-            case .group(let g): return mine && membership[s.name] == g
-            case .stray: return !mine
+            case .all: true
+            case .ungrouped: group(of: s) == nil
+            case .group(let g): membership[s.name] == g
             }
         }
-    }
-
-    func isAdopted(_ name: String) -> Bool {
-        adopted.map { $0.contains(name) } ?? true || membership[name] != nil
-    }
-
-    private func adopt(_ name: String) {
-        guard adopted?.contains(name) == false else { return }
-        adopted?.insert(name)
-        save()
-    }
-
-    /// After each list from a host: the first one from supermaschine takes up everything
-    /// there; later ones forget that host's sessions that are gone, so a new one under an
-    /// old name starts stray. A host that hasn't answered yet (or is away, as iSH+ often
-    /// is, or runs another distribution now) keeps its names.
-    func reconcile() {
-        if adopted == nil {
-            guard host.loaded, !host.sessions.isEmpty else { return }
-            adopted = Set(host.sessions.map(\.name))
-            save()
-            return
-        }
-        var kept = adopted!
-        for h in hosts where h.state == .connected && h.loaded && !(h.isLocal && h.prefix.isEmpty) {
-            let now = Set(h.sessions.map(\.name))
-            kept = kept.filter { !h.owns($0) || now.contains($0) }
-        }
-        guard kept != adopted else { return }
-        adopted = kept
-        save()
     }
 
     func group(of s: RemoteSession) -> TabGroup? {
@@ -238,6 +202,7 @@ final class PadModel {
 
     /// Re-attach every pane after a dropped connection (the app came back to the front).
     func resume() {
+        groupSync?.refresh()
         host.reconnectIfNeeded()
         if ishInstalled, ishConfigured { ish.reconnectIfNeeded() }
         for p in panes.values where p.state == .ended { p.detach() }
@@ -251,9 +216,9 @@ final class PadModel {
         var n = 1
         while taken.contains(h.prefix + "\(base)-\(n)") { n += 1 }
         let name = h.prefix + "\(base)-\(n)"
-        adopt(name)
-        if case .group(let g) = category { membership[name] = g; save() }
-        if category == .stray { category = .ungrouped }
+        // An earlier session by this name may have left its group behind.
+        if case .group(let g) = category { membership[name] = g } else { membership[name] = nil }
+        save()
         Task {
             if let error = await h.newSession(named: name) {
                 problem = "Couldn't start a session on \(h.displayName): \(error)"
@@ -277,10 +242,12 @@ final class PadModel {
         }
         panes[session]?.detach()
         panes[session] = nil
-        membership[session] = nil
+        let h = host(of: session)
+        // supermaschine's keep their group: a tab on the Mac may reconnect to it, and
+        // cc-super starts sessions under the same names again.
+        if h.isLocal { membership[session] = nil }
         customTitles[session] = nil
         save()
-        let h = host(of: session)
         Task { await h.kill(session) }
     }
 
@@ -297,14 +264,12 @@ final class PadModel {
         let color = GroupColor.allCases.first { !used.contains($0) } ?? .blue
         let g = TabGroup(name: "", color: color)
         groups.append(g)
-        if let session { adopt(session); membership[session] = g.id }
+        if let session { membership[session] = g.id }
         category = .group(g.id)
         save()
     }
 
-    /// Moving takes a stray session up, to Ungrouped too.
     func move(_ session: String, to group: UUID?) {
-        adopt(session)
         membership[session] = group
         save()
     }
@@ -333,14 +298,17 @@ final class PadModel {
         var groups: [TabGroup]
         var membership: [String: UUID]
         var customTitles: [String: String]
-        var adopted: [String]?
     }
 
     private static let key = "padLayout"
 
     private func save() {
-        let s = Saved(groups: groups, membership: membership, customTitles: customTitles,
-                      adopted: adopted.map { $0.sorted() })
+        store()
+        syncGroups()
+    }
+
+    private func store() {
+        let s = Saved(groups: groups, membership: membership, customTitles: customTitles)
         UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: Self.key)
     }
 
@@ -350,6 +318,39 @@ final class PadModel {
         groups = s.groups
         membership = s.membership
         customTitles = s.customTitles
-        adopted = s.adopted.map(Set.init)
+    }
+
+    // MARK: - iCloud
+
+    private func startGroupSync() {
+        #if DEBUG
+        let cloud: KeyValueCloud = FileKeyValues.fromEnvironment() ?? ICloudKeyValues()
+        #else
+        let cloud: KeyValueCloud = ICloudKeyValues()
+        #endif
+        let base = URL.applicationSupportDirectory.appendingPathComponent("groups-synced.json")
+        // On this device's first sync the groups already in iCloud (the Mac's) win.
+        groupSync = GroupSync(cloud: cloud, baseURL: base, preferLocal: false) { [weak self] in self?.syncGroups() }
+        syncGroups()
+    }
+
+    /// iSH+'s sessions ("ish-debian:name") are on this device only, and so is their group.
+    private static func isShared(_ session: String) -> Bool { !session.contains(":") }
+
+    private func syncGroups() {
+        guard let groupSync else { return }
+        let mine = GroupSnapshot(groups: Dictionary(groups.map { ($0.id, .init(name: $0.name, color: $0.color)) }, uniquingKeysWith: { a, _ in a }),
+                                 order: groups.map(\.id), sessions: membership.filter { Self.isShared($0.key) })
+        let result = groupSync.sync(mine)
+        guard result.snapshot != mine || !result.renamed.isEmpty else { return }
+        groups = result.snapshot.orderedGroups
+        membership = membership.filter { !Self.isShared($0.key) }.mapValues { result.renamed[$0] ?? $0 }
+            .merging(result.snapshot.sessions) { a, _ in a }
+        if case .group(let g) = category {
+            let now = result.renamed[g] ?? g
+            if !groups.contains(where: { $0.id == now }) { category = .all }
+            else if now != g { category = .group(now) }
+        }
+        store()
     }
 }

@@ -17,8 +17,6 @@ sealed interface TabCategory {
     data object All : TabCategory
     data object Ungrouped : TabCategory
     data class Group(val id: UUID) : TabCategory
-    /** tmux sessions on the host this device hasn't taken up yet. */
-    data object Stray : TabCategory
 }
 
 /**
@@ -38,15 +36,6 @@ class PadModel(private val context: Context) {
         private set
     var customTitles: Map<String, String> by mutableStateOf(emptyMap())
         private set
-    /**
-     * Sessions this device has taken up: made here, opened here, or put in a group. The
-     * rest (cc-super, scripts, other devices) wait under Stray. Null until the first list
-     * from the host: then everything already there counts as taken up, so the lists don't
-     * change under you when this arrives.
-     */
-    private var adopted: Set<String>? by mutableStateOf(null)
-    /** Sessions being made here: taken up already, but not on the host's list yet. */
-    private val creating = mutableSetOf<String>()
 
     var category: TabCategory by mutableStateOf(TabCategory.All)
     var selected: String? by mutableStateOf(null)
@@ -100,7 +89,7 @@ class PadModel(private val context: Context) {
 
     init {
         load()
-        host.onList = { list -> reconcile(list.map { it.name }); releaseIdlePanes() }
+        host.onList = { releaseIdlePanes() }
     }
 
     /** Session -> when its pane was last in front. Same rule as IdlePanes in
@@ -119,43 +108,11 @@ class PadModel(private val context: Context) {
     val sessions: List<RemoteSession> get() = host.sessions
 
     fun sessions(c: TabCategory): List<RemoteSession> = sessions.filter { s ->
-        val mine = isAdopted(s.name)
         when (c) {
-            TabCategory.All -> mine
-            TabCategory.Ungrouped -> mine && membership[s.name] == null
-            is TabCategory.Group -> mine && membership[s.name] == c.id
-            TabCategory.Stray -> !mine
+            TabCategory.All -> true
+            TabCategory.Ungrouped -> membership[s.name] == null
+            is TabCategory.Group -> membership[s.name] == c.id
         }
-    }
-
-    fun isAdopted(name: String): Boolean = adopted?.contains(name) ?: true || membership[name] != null
-
-    /** The Move menu's "Ungrouped" for a stray session: taken up, in no group. */
-    fun adoptUngrouped(name: String) = adopt(name)
-
-    private fun adopt(name: String) {
-        val a = adopted ?: return
-        if (name in a) return
-        adopted = a + name
-        save()
-    }
-
-    /**
-     * After each list from the host: the first one takes up everything there; later ones
-     * forget sessions that are gone, so a new one under an old name starts stray.
-     */
-    private fun reconcile(names: List<String>) {
-        val now = names.toSet()
-        val a = adopted
-        val next = if (a == null) {
-            if (now.isEmpty()) return
-            now
-        } else {
-            a.filter { it in now || it in creating }.toSet()
-        }
-        if (next != a) { adopted = next; save() }
-        // The last stray one went away on the host: don't leave an empty list showing.
-        if (category == TabCategory.Stray && sessions(TabCategory.Stray).isEmpty()) category = TabCategory.All
     }
 
     /** Pull to refresh on the groups column; [done] ends the spinner. */
@@ -195,13 +152,10 @@ class PadModel(private val context: Context) {
     /** Picking a category shows one of its sessions, so the terminal matches the list. */
     fun pick(c: TabCategory) {
         category = c
-        // Not for Stray: showing one in the terminal would take it up before you chose it.
-        if (c == TabCategory.Stray) return
         val list = sessions(c)
         if (list.none { it.name == selected }) selected = list.firstOrNull()?.name
     }
 
-    /** Opening a stray session doesn't take it up: it stays under Stray until you move it. */
     fun select(session: String) {
         selected = session
         listsOpen = false   // portrait: picking a session puts the lists away, as Mail does
@@ -212,19 +166,15 @@ class PadModel(private val context: Context) {
         var n = 1
         while ("android-$n" in taken) n++
         val name = "android-$n"
-        // Taken up now, and kept through any list fetched before tmux has made it.
-        creating += name
-        adopted?.let { adopted = it + name }
-        (category as? TabCategory.Group)?.let { membership = membership + (name to it.id) }
-        if (category == TabCategory.Stray) category = TabCategory.Ungrouped
+        // An earlier session by this name may have left its group behind.
+        val group = (category as? TabCategory.Group)?.id
+        membership = if (group == null) membership - name else membership + (name to group)
         save()
         host.newSession(name) { error ->
-            creating -= name
             if (error == null) select(name)
             else {
                 // Nothing was made: leave no trace for a later session with this name.
                 if (sessions.none { it.name == name }) {
-                    adopted = adopted?.minus(name)
                     membership = membership - name
                     save()
                 }
@@ -259,14 +209,12 @@ class PadModel(private val context: Context) {
         val used = groups.map { it.color }.toSet()
         val g = TabGroup(color = GroupColor.entries.firstOrNull { it !in used } ?: GroupColor.Blue)
         groups = groups + g
-        with?.let { membership = membership + (it to g.id); adopt(it) }
+        with?.let { membership = membership + (it to g.id) }
         category = TabCategory.Group(g.id)
         save()
     }
 
     fun move(session: String, to: UUID?) {
-        // Taken up for good: leaving the group later shouldn't send it back to Stray.
-        adopt(session)
         membership = if (to == null) membership - session else membership + (session to to)
         save()
     }
@@ -277,8 +225,6 @@ class PadModel(private val context: Context) {
     }
 
     fun deleteGroup(id: UUID) {
-        // Its sessions go to Ungrouped, not Stray.
-        adopted?.let { a -> adopted = a + membership.filterValues { it == id }.keys }
         groups = groups.filter { it.id != id }
         membership = membership.filterValues { it != id }
         if (category == TabCategory.Group(id)) category = TabCategory.All
@@ -295,7 +241,6 @@ class PadModel(private val context: Context) {
         o.put("membership", JSONObject(membership.mapValues { it.value.toString() }))
         o.put("customTitles", JSONObject(customTitles))
         o.put("groupsShown", groupsShown)
-        adopted?.let { o.put("adopted", JSONArray(it.sorted())) }
         prefs.edit().putString("layout", o.toString()).apply()
     }
 
@@ -314,7 +259,6 @@ class PadModel(private val context: Context) {
         } ?: emptyMap()
         customTitles = o.optJSONObject("customTitles")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: emptyMap()
         groupsShown = o.optBoolean("groupsShown", true)
-        adopted = o.optJSONArray("adopted")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
     }
 
     private companion object {

@@ -272,6 +272,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func selectGroupByNumber(_ sender: NSMenuItem) {
         guard let id = keyWindowID else { return }
         let recent = Array((model.tabHistory[id]?.entries ?? []).reversed())
+        if TabLayout.current == .sidebar {
+            // By the list's order, which also has groups without a tab here.
+            let groups = model.displayedGroups(in: id)
+            let i = sender.tag == 9 ? groups.count - 1 : sender.tag - 1
+            guard groups.indices.contains(i) else { NSSound.beep(); return }
+            let members = model.window(id)?.tabs(in: groups[i].id) ?? []
+            if let tab = recent.lazy.compactMap({ r in members.first { $0.id == r } }).first ?? members.first {
+                model.select(tab.id)
+            }
+            model.shownGroupRequest[id] = groups[i].id
+            return
+        }
         var ok = false
         model.update(id) { ok = $0.selectGroup(number: sender.tag, recent: recent) }
         guard ok else { NSSound.beep(); return }

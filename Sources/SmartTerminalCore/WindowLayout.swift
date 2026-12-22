@@ -280,6 +280,26 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         return group
     }
 
+    /// Puts a tab in `group`, which joins this window if it isn't in it yet, or (nil) in
+    /// none. The tab in front stays in front.
+    public mutating func place(tab tabID: UUID, in group: TabGroup?) {
+        guard let t = tab(tabID), t.groupID != group?.id else { return }
+        if let group, groups[group.id] != nil { return move(tab: tabID, to: .intoGroup(group.id)) }
+        if let old = t.groupID { move(tab: tabID, to: .afterGroup(old)) }
+        guard let group, let i = index(of: tabID) else { return }
+        groups[group.id] = group
+        tabs[i].groupID = group.id
+        normalize()
+    }
+
+    /// The group is one known under another id; joins it when that one is here too.
+    public mutating func renameGroup(_ id: UUID, to new: UUID) {
+        guard id != new, let g = groups[id] else { return }
+        if groups[new] == nil { groups[new] = TabGroup(id: new, name: g.name, color: g.color, isCollapsed: g.isCollapsed) }
+        for i in tabs.indices where tabs[i].groupID == id { tabs[i].groupID = new }
+        normalize()
+    }
+
     public mutating func updateGroup(_ id: UUID, _ change: (inout TabGroup) -> Void) {
         guard var g = groups[id] else { return }
         change(&g)
