@@ -7,7 +7,6 @@
 **Terminal.app, with your tabs in a Mail-style sidebar of groups and sessions, for people who run a lot of Claude Code.**
 
 [![Release](https://img.shields.io/github/v/release/pluginslab/smart-terminal)](https://github.com/pluginslab/smart-terminal/releases/latest)
-[![CI](https://github.com/pluginslab/smart-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/pluginslab/smart-terminal/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-26%2B-black.svg)](#install)
 [![Swift](https://img.shields.io/badge/Swift-6.2-orange.svg)](https://swift.org)
