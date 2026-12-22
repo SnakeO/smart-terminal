@@ -6,8 +6,11 @@
 - A group stays when its last tab closes or leaves; Ungroup removes it, on every device. Closing a tab leaves its supermaschine session in its group. Close Group also removes the group when no session is left in it.
 - ⌘1–9 in the columns layout count groups as the list shows them, including ones without a tab.
 
+## [iPad 0.8.0] - 2026-12-22
+- iPad/iPhone: iSH+ is no longer supported as a second host. supermaschine is the only one again: no iSH+ badge or setup, and + starts a session there straight away. Groups and names kept for iSH+ sessions are dropped; nothing changes inside iSH+ itself.
+
 ## [iPad 0.7.0] - 2026-12-22
-- iPad/iPhone: groups are shared with the Mac over iCloud (see 0.21.0). iSH+ sessions keep their group on the device.
+- iPad/iPhone: groups are shared with the Mac over iCloud (see 0.21.0).
 - iPad/iPhone: no more Stray; every session in no group is in Ungrouped, and All Sessions lists all of them.
 
 ## [Android 0.5.0] - 2026-12-22

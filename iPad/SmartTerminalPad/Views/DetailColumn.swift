@@ -70,8 +70,7 @@ struct DetailColumn: View {
             VStack(alignment: .leading, spacing: 1) {
                 if let s {
                     Text(model.title(of: s)).font(.title3.weight(.bold)).lineLimit(1).truncationMode(.middle)
-                    let h = model.host(of: s.name)
-                    Text((h.isLocal ? h.displayName + "  " : "") + s.path.replacingOccurrences(of: "/home/\(h.user)", with: "~"))
+                    Text(s.path.replacingOccurrences(of: "/home/\(model.host.user)", with: "~"))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.head)
                 } else {
@@ -150,7 +149,7 @@ private struct TerminalHost: UIViewRepresentable {
         let pane = model.pane(for: session)
         container.pane = pane
         container.claim()
-        if pane.state == .idle || pane.state == .ended, let client = model.host(of: session).client {
+        if pane.state == .idle || pane.state == .ended, let client = model.host.client {
             if pane.state == .ended { pane.detach() }
             pane.attach(using: client)
         }

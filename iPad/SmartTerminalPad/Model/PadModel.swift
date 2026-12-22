@@ -15,59 +15,17 @@ enum TabCategory: Hashable {
 @MainActor @Observable
 final class PadModel {
     let host = Host(address: "supermaschine", user: "pluginslab")
-    /// The Linux running in iSH+ on this device, over SSH to its forwarded port.
-    let ish = Host(address: "127.0.0.1", user: UserDefaults.standard.string(forKey: PadModel.ishUserKey) ?? "",
-                   ports: PadModel.ishPorts, isLocal: true)
-    static let ishUserKey = "ishUser"
-    static let ishPortKey = "ishPort"
-    /// The port set in the sheet first, then where iSH+ usually forwards sshd.
-    static var ishPorts: [Int] {
-        let set = UserDefaults.standard.integer(forKey: ishPortKey)
-        return ([set > 0 ? set : nil, 2222, 22, 10022, 12222].compactMap { $0 })
-            .reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
-    }
-    var ishPort: Int { ish.ports.first ?? 2222 }
-
-    func setIshPort(_ port: Int) {
-        UserDefaults.standard.set(port, forKey: Self.ishPortKey)
-        ish.ports = Self.ishPorts
-    }
-    /// iSH+ is on this device (its URL scheme answers).
-    private(set) var ishInstalled = false
-    /// The setup sheet for iSH+ (the commands to run in it, the user name).
-    var ishSetup = false
     /// Shown in an alert: a session that couldn't be made, and why.
     var problem: String?
-    var ishConfigured: Bool { !ish.user.isEmpty }
-
-    var hosts: [Host] { ishInstalled ? [host, ish] : [host] }
-
-    /// The host a session lives on, from its name's prefix.
-    func host(of session: String) -> Host {
-        ishInstalled && ish.owns(session) && !ish.prefix.isEmpty ? ish : host
-    }
 
     func refresh() async {
-        for h in hosts where h.state == .connected { await h.refresh() }
+        if host.state == .connected { await host.refresh() }
     }
 
     func connect() {
-        ishInstalled = UIApplication.shared.canOpenURL(URL(string: "ishplus://")!)
         host.connect()
-        if ishInstalled, ishConfigured { ish.connect() }
         startPaneSweeper()
-        // iSH+'s Linux comes and goes (started later, switched to another distribution,
-        // paused in the background): look for it again every few seconds.
-        guard ishWatcher == nil else { return }
-        ishWatcher = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(6))
-                guard let self, self.ishInstalled, self.ishConfigured else { continue }
-                if self.ish.state != .connected, self.ish.state != .connecting { self.ish.connect() }
-            }
-        }
     }
-    private var ishWatcher: Task<Void, Never>?
 
     /// Lets go of panes not shown for half an hour (see IdlePanes); they reattach when picked.
     private func startPaneSweeper() {
@@ -87,13 +45,6 @@ final class PadModel {
             panes[name]?.detach()
             panes[name] = nil
         }
-    }
-
-    func setIshUser(_ user: String) {
-        let u = user.trimmingCharacters(in: .whitespaces)
-        ish.user = u
-        UserDefaults.standard.set(u, forKey: Self.ishUserKey)
-        ish.reconnectIfNeeded()
     }
 
     private(set) var groups: [TabGroup] = []
@@ -155,7 +106,7 @@ final class PadModel {
 
     // MARK: - Sessions
 
-    var sessions: [RemoteSession] { hosts.flatMap { $0.state == .connected ? $0.sessions : [] } }
+    var sessions: [RemoteSession] { host.state == .connected ? host.sessions : [] }
 
     func sessions(in c: TabCategory) -> [RemoteSession] {
         sessions.filter { s in
@@ -180,7 +131,7 @@ final class PadModel {
 
     func pane(for session: String) -> TerminalPane {
         if let p = panes[session] { return p }
-        let p = TerminalPane(session: session, tmuxName: host(of: session).tmuxName(session))
+        let p = TerminalPane(session: session)
         panes[session] = p
         return p
     }
@@ -194,9 +145,7 @@ final class PadModel {
 
     func dictate(_ session: String) {
         let path = sessions.first { $0.name == session }?.path
-        // The dictation and assist configs are on supermaschine; the folder's context
-        // comes from the pane's own host (iSH+'s Linux for its sessions).
-        dictation.toggle(host: host, contextHost: host(of: session), pane: pane(for: session),
+        dictation.toggle(host: host, pane: pane(for: session),
                          commandIn: voiceCommands(in: session) ? path : nil)
     }
 
@@ -204,24 +153,21 @@ final class PadModel {
     func resume() {
         groupSync?.refresh()
         host.reconnectIfNeeded()
-        if ishInstalled, ishConfigured { ish.reconnectIfNeeded() }
         for p in panes.values where p.state == .ended { p.detach() }
     }
 
-    /// A new session on supermaschine, or (`on: ish`) in iSH+'s Linux.
-    func newSession(on target: Host? = nil) {
-        let h = target ?? host
+    func newSession() {
         let taken = Set(sessions.map(\.name))
         let base = UIDevice.current.userInterfaceIdiom == .phone ? "iphone" : "ipad"
         var n = 1
-        while taken.contains(h.prefix + "\(base)-\(n)") { n += 1 }
-        let name = h.prefix + "\(base)-\(n)"
+        while taken.contains("\(base)-\(n)") { n += 1 }
+        let name = "\(base)-\(n)"
         // An earlier session by this name may have left its group behind.
         if case .group(let g) = category { membership[name] = g } else { membership[name] = nil }
         save()
         Task {
-            if let error = await h.newSession(named: name) {
-                problem = "Couldn't start a session on \(h.displayName): \(error)"
+            if let error = await host.newSession(named: name) {
+                problem = "Couldn't start a session on \(host.displayName): \(error)"
             } else {
                 open(name)
             }
@@ -242,13 +188,11 @@ final class PadModel {
         }
         panes[session]?.detach()
         panes[session] = nil
-        let h = host(of: session)
-        // supermaschine's keep their group: a tab on the Mac may reconnect to it, and
-        // cc-super starts sessions under the same names again.
-        if h.isLocal { membership[session] = nil }
+        // It keeps its group: a tab on the Mac may reconnect to it, and cc-super starts
+        // sessions under the same names again.
         customTitles[session] = nil
         save()
-        Task { await h.kill(session) }
+        Task { await host.kill(session) }
     }
 
     func rename(_ session: String, to title: String) {
@@ -316,8 +260,10 @@ final class PadModel {
         guard let d = UserDefaults.standard.data(forKey: Self.key),
               let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
         groups = s.groups
-        membership = s.membership
-        customTitles = s.customTitles
+        // Up to 0.7.0 iSH+'s sessions were here too, as "ish-debian:name"; tmux names
+        // can't hold ":".
+        membership = s.membership.filter { !$0.key.contains(":") }
+        customTitles = s.customTitles.filter { !$0.key.contains(":") }
     }
 
     // MARK: - iCloud
@@ -334,18 +280,14 @@ final class PadModel {
         syncGroups()
     }
 
-    /// iSH+'s sessions ("ish-debian:name") are on this device only, and so is their group.
-    private static func isShared(_ session: String) -> Bool { !session.contains(":") }
-
     private func syncGroups() {
         guard let groupSync else { return }
         let mine = GroupSnapshot(groups: Dictionary(groups.map { ($0.id, .init(name: $0.name, color: $0.color)) }, uniquingKeysWith: { a, _ in a }),
-                                 order: groups.map(\.id), sessions: membership.filter { Self.isShared($0.key) })
+                                 order: groups.map(\.id), sessions: membership)
         let result = groupSync.sync(mine)
         guard result.snapshot != mine || !result.renamed.isEmpty else { return }
         groups = result.snapshot.orderedGroups
-        membership = membership.filter { !Self.isShared($0.key) }.mapValues { result.renamed[$0] ?? $0 }
-            .merging(result.snapshot.sessions) { a, _ in a }
+        membership = result.snapshot.sessions
         if case .group(let g) = category {
             let now = result.renamed[g] ?? g
             if !groups.contains(where: { $0.id == now }) { category = .all }

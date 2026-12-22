@@ -12,8 +12,6 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
     enum State: Equatable { case idle, attaching, attached, ended }
 
     let session: String
-    /// The name tmux knows it by on its host (the app's name less the host's prefix).
-    let tmuxName: String
     let view: TerminalView
 
     /// Raise the keyboard (the only way it comes up; see PadTerminalView).
@@ -27,9 +25,8 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
     private var writer: TTYStdinWriter?
     private var task: Task<Void, Never>?
 
-    init(session: String, tmuxName: String? = nil) {
+    init(session: String) {
         self.session = session
-        self.tmuxName = tmuxName ?? session
         view = PadTerminalView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
         super.init()
         view.terminalDelegate = self
@@ -57,7 +54,7 @@ final class TerminalPane: NSObject, TerminalViewDelegate {
             terminalPixelWidth: pixels(cols: term.cols, rows: term.rows).width,
             terminalPixelHeight: pixels(cols: term.cols, rows: term.rows).height,
             terminalModes: SSHTerminalModes([:]))
-        let name = tmuxName
+        let name = session
         task = Task { [weak self] in
             do {
                 try await client.withPTY(request) { inbound, outbound in

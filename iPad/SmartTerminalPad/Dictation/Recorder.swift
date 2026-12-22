@@ -30,8 +30,7 @@ final class Recorder {
     func start() async throws {
         guard await AVAudioApplication.requestRecordPermission() else { throw RecorderError.denied }
         let session = AVAudioSession.sharedInstance()
-        // Mixed with others: a non-mixable session interrupts iSH+'s silent audio, which is
-        // what keeps its Linux running in the background.
+        // Mixed with others, so dictating doesn't stop another app's audio.
         try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP])
         try session.setActive(true)
 
