@@ -91,8 +91,11 @@ public final class TerminalEmulator {
     /** The number of parameter arguments including colon separated sub-parameters. */
     private static final int MAX_ESCAPE_PARAMETERS = 32;
 
-    /** Needs to be large enough to contain reasonable OSC 52 pastes. */
+    /** For every OSC and device control string except OSC 52. */
     private static final int MAX_OSC_STRING_LENGTH = 8192;
+
+    /** For OSC 52 (clipboard): 1 MiB of base64, about 786 KB of text. Changed from Termux, which used 8192. */
+    static final int MAX_OSC52_STRING_LENGTH = 1024 * 1024;
 
     /** DECSET 1 - application cursor keys. */
     private static final int DECSET_BIT_APPLICATION_CURSOR_KEYS = 1;
@@ -187,6 +190,9 @@ public final class TerminalEmulator {
 
     /** Holds OSC and device control arguments, which can be strings. */
     private final StringBuilder mOSCOrDeviceControlArgs = new StringBuilder();
+
+    /** The current OSC is over its limit: swallow the rest of it, up to its terminator. */
+    private boolean mOscTooLong = false;
 
     /**
      * True if the current escape sequence should continue, false if the current escape sequence should be terminated.
@@ -1480,6 +1486,7 @@ public final class TerminalEmulator {
                 break;
             case ']': // OSC
                 mOSCOrDeviceControlArgs.setLength(0);
+                mOscTooLong = false;
                 continueSequence(ESC_OSC);
                 break;
             case '>': // DECKPNM
@@ -1998,6 +2005,18 @@ public final class TerminalEmulator {
                 doOscSetTextParameters("\033\\");
                 break;
             default:
+                if (mOscTooLong || isOsc52()) {
+                    // Changed from Termux: base64 never holds an ESC, so this string was cut off
+                    // (the connection dropped halfway and tmux is drawing again). Run the new
+                    // sequence, or everything up to the limit would vanish into the old copy.
+                    boolean copyCutOff = !mOscTooLong;
+                    mOscTooLong = false;
+                    mOSCOrDeviceControlArgs.setLength(0);
+                    if (copyCutOff) mSession.onCopyFailed(false);
+                    startEscapeSequence();
+                    doEsc(b);
+                    break;
+                }
                 // The ESC character was not followed by a \, so insert the ESC and
                 // the current character in arg buffer.
                 collectOSCArgs(27);
@@ -2009,6 +2028,11 @@ public final class TerminalEmulator {
 
     /** An Operating System Controls (OSC) Set Text Parameters. May come here from BEL or ST. */
     private void doOscSetTextParameters(String bellOrStringTerminator) {
+        if (mOscTooLong) {
+            mOscTooLong = false;
+            finishSequence();
+            return;
+        }
         int value = -1;
         String textParameter = "";
         // Extract initial $value from initial "$value;..." string.
@@ -2102,13 +2126,18 @@ public final class TerminalEmulator {
                 }
                 break;
             case 52: // Manipulate Selection Data. Skip the optional first selection parameter(s).
-                int startIndex = textParameter.indexOf(";") + 1;
+                String payload = textParameter.substring(textParameter.indexOf(";") + 1);
+                if (payload.equals("?")) break; // A request to read the clipboard: never answered.
+                String clipboardText;
                 try {
-                    String clipboardText = new String(Base64.decode(textParameter.substring(startIndex), 0), StandardCharsets.UTF_8);
-                    mSession.onCopyTextToClipboard(clipboardText);
-                } catch (Exception e) {
-                    Logger.logError(mClient, LOG_TAG, "OSC Manipulate selection, invalid string '" + textParameter + "");
+                    clipboardText = new String(Base64.decode(payload, 0), StandardCharsets.UTF_8);
+                } catch (IllegalArgumentException e) {
+                    // Never log the payload, it is clipboard text.
+                    Logger.logError(mClient, LOG_TAG, "OSC 52: invalid base64, " + payload.length() + " characters");
+                    mSession.onCopyFailed(false);
+                    break;
                 }
+                mSession.onCopyTextToClipboard(clipboardText);
                 break;
             case 104:
                 // "104;$c" → Reset Color Number $c. It is reset to the color specified by the corresponding X
@@ -2280,12 +2309,26 @@ public final class TerminalEmulator {
     }
 
     private void collectOSCArgs(int b) {
-        if (mOSCOrDeviceControlArgs.length() < MAX_OSC_STRING_LENGTH) {
-            mOSCOrDeviceControlArgs.appendCodePoint(b);
-            continueSequence(mEscapeState);
-        } else {
-            unknownSequence(b);
+        int length = mOSCOrDeviceControlArgs.length();
+        if (!mOscTooLong) {
+            if (length < MAX_OSC_STRING_LENGTH || (length < MAX_OSC52_STRING_LENGTH && isOsc52())) {
+                mOSCOrDeviceControlArgs.appendCodePoint(b);
+            } else {
+                // Changed from Termux, which ended the sequence here and so drew the rest on screen.
+                mOscTooLong = true;
+                boolean copy = isOsc52();
+                mOSCOrDeviceControlArgs.setLength(0);
+                mOSCOrDeviceControlArgs.trimToSize();
+                if (copy) mSession.onCopyFailed(true);
+            }
         }
+        continueSequence(mEscapeState);
+    }
+
+    /** Whether the OSC being read is a clipboard one (52). */
+    private boolean isOsc52() {
+        return mOSCOrDeviceControlArgs.length() >= 3 && mOSCOrDeviceControlArgs.charAt(0) == '5'
+            && mOSCOrDeviceControlArgs.charAt(1) == '2' && mOSCOrDeviceControlArgs.charAt(2) == ';';
     }
 
     private void unimplementedSequence(int b) {

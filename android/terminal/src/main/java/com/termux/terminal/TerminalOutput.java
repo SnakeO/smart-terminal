@@ -21,6 +21,9 @@ public abstract class TerminalOutput {
     /** Notify the terminal client that text should be copied to clipboard. */
     public abstract void onCopyTextToClipboard(String text);
 
+    /** A copy from the remote side (OSC 52) was dropped: over the size limit, or cut off or not valid. */
+    public abstract void onCopyFailed(boolean tooLarge);
+
     /** Notify the terminal client that text should be pasted from clipboard. */
     public abstract void onPasteTextFromClipboard();
 

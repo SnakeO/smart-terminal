@@ -15,6 +15,9 @@ public interface TerminalSessionClient {
 
     void onCopyTextToClipboard(TerminalSession session, String text);
 
+    /** A copy from the remote side (OSC 52) was dropped: over the size limit, or cut off or not valid. */
+    void onCopyFailed(TerminalSession session, boolean tooLarge);
+
     void onPasteTextFromClipboard(TerminalSession session);
 
     void onBell(TerminalSession session);

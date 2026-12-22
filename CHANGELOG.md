@@ -24,6 +24,9 @@
 - Android: voice commands in a plain shell, as on the iPad: one command typed without Return, or a question; risky commands get a warning. A badge on the mic shows command mode. Same config on the host (`~/.config/smart-terminal/assist.json`).
 - Android: a failed new session shows why, instead of opening one that isn't there.
 
+## [Android 0.3.3] - 2026-11-29
+- Android: copies from the host (`pbcopy` in tmux) can be up to about 786 KB; over about 6 KB they were lost and the rest was drawn on the screen as base64. A copy that is too large or cut off now leaves the clipboard alone and says so, and nothing is drawn. A connection dropped halfway through a copy doesn't hide what comes after it.
+
 ## [iPad 0.5.1] - 2026-11-17
 - iPad/iPhone: closing the session in front selects the one above it (the one below when it was the first) instead of leaving nothing selected.
 - iPad/iPhone: only the key bar's keyboard button raises the on-screen keyboard. A tap on the terminal never does, nor does focus coming back after an alert, a sheet or returning to the app; long-press still focuses for copy and paste.

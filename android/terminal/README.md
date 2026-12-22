@@ -12,3 +12,8 @@ Our changes, and only these:
 - `TerminalSession.Transport.resize` also gets the text area's size in pixels, for the SSH channel.
 - `GestureAndScaleRecognizer` / `TerminalView`: a touch that had a second finger (a pinch) sends
   no scroll, fling or click.
+- `TerminalEmulator`, OSC 52 (copies from the remote side): up to 1 MiB of base64 instead of 8192
+  characters. Any OSC over its limit is dropped whole instead of drawing its tail on screen. An ESC
+  inside an OSC 52 ends it, so a connection dropped mid-copy can't swallow the redraw. Dropped
+  copies are reported through `onCopyFailed`, read requests are ignored, and clipboard text is
+  never logged. Tests: `Osc52Test`.

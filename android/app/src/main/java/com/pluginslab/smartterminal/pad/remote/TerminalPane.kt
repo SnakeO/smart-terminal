@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -217,7 +218,17 @@ class TerminalPane(private val appContext: Context, private val host: Host, val 
         override fun onTitleChanged(changedSession: TerminalSession) {}
         override fun onSessionFinished(finishedSession: TerminalSession) {}
         override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
-            appContext.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("terminal", text))
+            // Android itself refuses very large clips, by throwing.
+            runCatching {
+                appContext.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("terminal", text))
+            }.onFailure {
+                Log.w(TAG, "clipboard refused ${text.length} characters: ${it.javaClass.simpleName}")
+                onCopyFailed(session, tooLarge = true)
+            }
+        }
+        override fun onCopyFailed(session: TerminalSession, tooLarge: Boolean) {
+            val why = if (tooLarge) "The copied text is too large for this device." else "The copy didn't arrive complete."
+            Toast.makeText(appContext, "$why The clipboard wasn't changed.", Toast.LENGTH_LONG).show()
         }
         override fun onPasteTextFromClipboard(session: TerminalSession?) {
             val clip = appContext.getSystemService(ClipboardManager::class.java).primaryClip ?: return

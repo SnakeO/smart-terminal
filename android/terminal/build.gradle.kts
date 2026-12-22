@@ -8,6 +8,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
-dependencies { implementation(libs.androidx.annotation) }
+dependencies {
+    implementation(libs.androidx.annotation)
+    testImplementation(libs.junit)
+}

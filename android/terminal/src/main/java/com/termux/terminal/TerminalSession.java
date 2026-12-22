@@ -138,6 +138,11 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     @Override
+    public void onCopyFailed(boolean tooLarge) {
+        mClient.onCopyFailed(this, tooLarge);
+    }
+
+    @Override
     public void onPasteTextFromClipboard() {
         mClient.onPasteTextFromClipboard(this);
     }
