@@ -29,6 +29,9 @@ final class ClaudeWatcher {
     /// `~/.claude.json`'s hint about the window, per model; read at most once a minute.
     private var lastUsedWindow: (model: String, window: Int?, read: Date)?
     private var lastLookup = Date.distantPast
+    private var renames = RenameTracker()
+    /// The session was given a name with `/rename` while we watched.
+    var onRename: ((String) -> Void)?
 
     /// Returns the snapshot for the foreground process group, or nil when it is not Claude.
     /// `titleNeedsRecord`: the title alone doesn't prove Claude is running (tmux keeps a
@@ -43,6 +46,7 @@ final class ClaudeWatcher {
         guard record != nil || osc != nil else { return nil }
 
         if let rec = record {
+            if let name = renames.observe(["": rec])[""] { onRename?(name) }
             if transcriptURL == nil || !(transcriptURL!.lastPathComponent.hasPrefix(rec.sessionId)) {
                 // Session changed (/clear, /resume) or transcript not created yet (before the first prompt).
                 if Date().timeIntervalSince(lastLookup) > 3 || transcriptURL != nil {
@@ -66,6 +70,7 @@ final class ClaudeWatcher {
         pid = 0; arguments = []; record = nil; transcriptURL = nil; transcriptOffset = 0
         partialLine = Data(); transcript = ClaudeTranscriptState()
         usage = nil; pendingUsageLines = []; scanGeneration += 1; lastUsedWindow = nil
+        renames = RenameTracker()
     }
 
     private func readRecord(pid: pid_t) -> ClaudeSessionRecord? { Self.sessionRecord(pid: pid) }

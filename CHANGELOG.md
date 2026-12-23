@@ -1,5 +1,12 @@
 # Changelog
 
+## [iPad 0.9.2] - 2026-12-23
+- iPad/iPhone: `/rename` in Claude Code shows as the session's name also when you had named it on the device; whichever of the two you do last wins.
+
+## [0.21.4] - 2026-12-23
+- `/rename` in Claude Code renames its tab too, also over a name you gave the tab before; whichever of the two you do last wins. Works for Claude in a tab, in tmux on this Mac, and in tmux on supermaschine (there within about 10 seconds, while the columns layout is showing). A name that comes back when a session is resumed leaves the tab's name alone.
+- Fixed: with no window open, clicking the Dock icon opened a blank window, as if the tabs were gone. It now reopens the window closed last, with its tabs, as a fresh launch does. With only minimized windows, it brings one back instead of adding a new one.
+
 ## [0.21.3] - 2026-12-22
 - Shares this Mac's tailnet name and user name with your iPhone and iPad over iCloud, so they find its tmux sessions without being set up.
 

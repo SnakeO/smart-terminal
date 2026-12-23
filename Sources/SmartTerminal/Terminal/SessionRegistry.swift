@@ -36,6 +36,7 @@ final class SessionRegistry {
             self?.model?.titleBarChanged(tabID: s.tabID, info: TitleBarInfo(
                 programTitle: s.shellTitle, command: s.commandLine, cols: s.gridSize.cols, rows: s.gridSize.rows))
         }
+        s.onRename = { [weak self] name in self?.model?.rename(tab: tabID, to: name) }
         s.onBell = { [weak self] s in self?.model?.markAttention(s.tabID) }
         s.onOutput = { [weak self] s in self?.model?.markActivity(s.tabID) }
         s.onExit = { [weak self] s, code in self?.sessionExited(s, code: code) }

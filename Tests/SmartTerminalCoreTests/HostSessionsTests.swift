@@ -77,6 +77,6 @@ import Testing
         #expect(args.contains("BatchMode=yes"))
         #expect(args.contains("ConnectTimeout=5"))
         #expect(args.contains("ControlPath=/c/%C"))
-        #expect(args.suffix(2) == ["supermaschine", "tmux list-sessions -F '\(RemoteTmuxSession.format)'"])
+        #expect(args.suffix(2) == ["supermaschine", "tmux list-sessions -F '\(RemoteTmuxSession.format)' || exit; " + HostSessions.namedClaudes])
     }
 }

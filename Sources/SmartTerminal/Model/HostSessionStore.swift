@@ -11,6 +11,9 @@ final class HostSessionStore {
     private(set) var sessions: [RemoteTmuxSession] = []
     /// The last listing failed (no network, Tailscale down, the key not there).
     private(set) var unreachable = false
+    /// `/rename` in a Claude on the host: its tmux session and the new name.
+    @ObservationIgnored var onRename: ((_ session: String, _ name: String) -> Void)?
+    @ObservationIgnored private var renames = RenameTracker()
     @ObservationIgnored private var inFlight = false
     @ObservationIgnored private var lastAsked = Date.distantPast
 
@@ -22,9 +25,15 @@ final class HostSessionStore {
         lastAsked = Date()
         let args = HostSessions.listArguments(controlPath: Self.controlPath())
         Shell.queue.async {
-            let listed = Shell.run(ssh, args, timeout: 10).map(RemoteTmuxSession.parse)
+            let output = Shell.run(ssh, args, timeout: 10)
+            let listed = output.map(RemoteTmuxSession.parse)
+            let claudes = output.map(HostSessions.claudes)
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self.received(listed) }
+                MainActor.assumeIsolated {
+                    self.received(listed)
+                    guard let claudes else { return }
+                    for (session, name) in self.renames.observe(claudes) { self.onRename?(session, name) }
+                }
             }
         }
     }

@@ -259,6 +259,7 @@ final class AppModel {
         removeOldBrowserData()
         // The list of sessions taken in from Stray, until 0.20.1.
         try? FileManager.default.removeItem(at: supportDirectory.appendingPathComponent("stray-sessions.json"))
+        host.onRename = { [weak self] in self?.hostSessionRenamed($0, to: $1) }
         noteGroups()
         startGroupSync()
     }
@@ -358,6 +359,14 @@ final class AppModel {
     func rename(tab tabID: UUID, to title: String?) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.rename(tab: tabID, to: title) }
+    }
+
+    /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
+    func hostSessionRenamed(_ session: String, to name: String) {
+        for tab in layout.windows.flatMap(\.tabs)
+        where HostSessions.sessions(of: tab, live: liveRemote).first == session {
+            rename(tab: tab.id, to: name)
+        }
     }
 
     /// Called by sessions when the shell reports a title or cwd.

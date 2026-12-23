@@ -71,12 +71,14 @@ public enum HostSessions {
         sessions(of: tab, live: live).first ?? "tab:" + tab.id.uuidString
     }
 
-    /// Arguments for `ssh` that list the host's sessions. Never prompts (BatchMode) or
+    /// Arguments for `ssh` that list the host's sessions, and the Claudes in them that
+    /// were given a name (see `claudes(in:)`). Never prompts (BatchMode) or
     /// hangs on a dead network (ConnectTimeout). The connection is shared and kept for
     /// a while (`controlPath`): the key is a YubiKey, which signs for one ssh at a time,
     /// so a poll that connected afresh every few seconds could collide with yours.
     public static func listArguments(controlPath: String) -> [String] {
-        sshArguments(controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format))")
+        sshArguments(controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format)) || exit; "
+            + namedClaudes)
     }
 
     /// Arguments for `ssh` that end the session `name` and what runs in it (see TmuxKill).

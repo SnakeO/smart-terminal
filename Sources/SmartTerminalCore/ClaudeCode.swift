@@ -42,6 +42,8 @@ public struct ClaudeSessionRecord: Decodable, Equatable, Sendable {
     public let status: String?
     public let name: String?
     public let nameSource: String?
+    /// When it got `name`, epoch milliseconds.
+    public let nameSince: Double?
     /// Why it is waiting when status == "waiting", e.g. "input needed", "dialog open".
     public let waitingFor: String?
     /// Epoch milliseconds.
@@ -54,10 +56,11 @@ public struct ClaudeSessionRecord: Decodable, Equatable, Sendable {
 
     public init(pid: Int32, sessionId: String, cwd: String?, status: String?, name: String?,
                 nameSource: String?, waitingFor: String? = nil, startedAt: Double? = nil,
-                statusUpdatedAt: Double? = nil, parkedJobId: String? = nil) {
+                statusUpdatedAt: Double? = nil, parkedJobId: String? = nil, nameSince: Double? = nil) {
         self.pid = pid; self.sessionId = sessionId; self.cwd = cwd
         self.status = status; self.name = name; self.nameSource = nameSource; self.waitingFor = waitingFor
         self.startedAt = startedAt; self.statusUpdatedAt = statusUpdatedAt; self.parkedJobId = parkedJobId
+        self.nameSince = nameSince
     }
 
     /// The file no longer tracks the process: the session was parked, or its status

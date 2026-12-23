@@ -65,8 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { model.newWindow() }
-        return true
+        // Minimized windows are still in the layout; AppKit brings one back.
+        guard !flag, model.layout.windows.isEmpty else { return true }
+        if model.canReopenClosedWindow { model.reopenClosedWindow() } else { model.newWindow() }
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

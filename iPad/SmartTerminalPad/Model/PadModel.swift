@@ -121,6 +121,7 @@ final class PadModel {
 
     init() {
         load()
+        followRenames(on: host)
         startGroupSync()
     }
 
@@ -225,6 +226,11 @@ final class PadModel {
         save()
         let h = host(of: session)
         Task { await h.kill(session) }
+    }
+
+    /// `/rename` in Claude names its session here too, over a name given before.
+    private func followRenames(on h: Host) {
+        h.onRename = { [weak self] session, name in self?.rename(session, to: name) }
     }
 
     func rename(_ session: String, to title: String) {
@@ -375,6 +381,7 @@ final class PadModel {
         guard let a = groupSync?.macAddress, mac?.address != a.host || mac?.user != a.user else { return }
         mac?.disconnect()
         mac = Host(address: a.host, user: a.user, name: "MacBook", prefix: HostSessions.macPrefix, sleeps: true)
+        mac.map(followRenames)
         if macWatcher != nil { mac?.connect() }
     }
 

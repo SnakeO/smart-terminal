@@ -63,6 +63,11 @@ final class DebugChannel {
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
         case "closeTab":
             if let t = activeTab { model.closeTab(t.id) }
+        case "closeWindow":
+            // As the red button does; asks first when something runs in it.
+            NSApp.windows.first { ($0 as? TerminalWindow)?.windowID == keyWindowID }?.performClose(nil)
+        case "minimize":
+            NSApp.windows.first { ($0 as? TerminalWindow)?.windowID == keyWindowID }?.miniaturize(nil)
         case "unloadIdle":
             // Pretends `a1` seconds have passed (default 3 h) and runs the idle unload.
             model.unloadIdleTabs(now: Date().addingTimeInterval(Double(a1) ?? 3 * 3600))

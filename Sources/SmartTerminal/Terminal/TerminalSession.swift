@@ -102,6 +102,11 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     var onChange: ((TerminalSession) -> Void)?
     /// Title-bar inputs changed: program title (every spinner frame), command, grid size.
     var onTerminalTitle: ((TerminalSession) -> Void)?
+    /// `/rename` in the tab's Claude.
+    var onRename: ((String) -> Void)? {
+        get { claude.onRename }
+        set { claude.onRename = newValue }
+    }
     /// Terminal.app-style process part: "caffeinate ◂ claude --dangerously-skip-permissions", or "-zsh".
     private(set) var commandLine: String?
     var gridSize: (cols: Int, rows: Int) {

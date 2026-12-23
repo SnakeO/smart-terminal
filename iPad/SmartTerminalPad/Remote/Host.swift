@@ -188,6 +188,10 @@ final class Host {
     true
     """
 
+    /// `/rename` in a Claude here: the session and its new name.
+    @ObservationIgnored var onRename: ((_ session: String, _ name: String) -> Void)?
+    @ObservationIgnored private var renames = RenameTracker()
+
     func refresh() async {
         guard let out = await run("sh -c " + Self.quote(Self.statusScript)) else { return }
         let parts = out.components(separatedBy: Self.sep + "\n")
@@ -197,6 +201,7 @@ final class Host {
             try? JSONDecoder().decode(ClaudeSessionRecord.self, from: Data($0.utf8))
         }
         var list: [RemoteSession] = []
+        var records: [String: ClaudeSessionRecord] = [:]
         for line in parts[0].split(separator: "\n") {
             let f = line.split(separator: "\t", maxSplits: 8, omittingEmptySubsequences: false).map(String.init)
             guard f.count >= 8, f[1] == "1", f[2] == "1", let pid = Int32(f[5]) else { continue }
@@ -205,6 +210,7 @@ final class Host {
                                   lastActivity: Date(timeIntervalSince1970: Double(f[6]) ?? 0),
                                   attachedClients: Int(f[7]) ?? 0)
             let record = claude.first { Self.isDescendant($0.pid, of: pid, parents: parents) }
+            records[s.name] = record
             if let parsed = ClaudeTitle.parse(title) {
                 s.agent = parsed.status
                 s.title = parsed.title
@@ -218,6 +224,8 @@ final class Host {
         }
         sessions = list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         loaded = true
+        // No sessions at all may be tmux not answering: not a first look to compare with.
+        if !list.isEmpty { for (session, name) in renames.observe(records) { onRename?(session, name) } }
         gitTick += 1
         if gitTick % 3 == 1 { await refreshGit() }
     }
