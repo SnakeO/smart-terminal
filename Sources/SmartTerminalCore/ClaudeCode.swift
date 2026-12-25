@@ -385,6 +385,9 @@ extension ClaudeUsage: Equatable {
 
 /// Everything the UI needs about the Claude session in a tab.
 public struct AgentSnapshot: Equatable, Sendable {
+    /// Which agent produced this snapshot. Defaults to Claude so existing call sites
+    /// (and the Claude watcher) keep their meaning; other watchers set their own.
+    public var providerID: AgentProviderID = .claude
     public var status: AgentStatus
     public var waitingFor: String?
     public var title: String?
