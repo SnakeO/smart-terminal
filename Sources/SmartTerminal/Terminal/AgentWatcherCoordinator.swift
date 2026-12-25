@@ -38,7 +38,7 @@ final class AgentWatcherCoordinator {
             }
             if let found = Self.find(CodexProvider(), inGroup: pgid) {
                 omp.reset(); agy.reset()
-                return route(.codex, found) { codex.update(pid: found.pid, info: found.info) }
+                return route(.codex, found) { codex.update(pid: found.pid, info: found.info, tabID: tabID) }
             }
             if let found = Self.find(AntigravityProvider(), inGroup: pgid) {
                 omp.reset(); codex.reset()

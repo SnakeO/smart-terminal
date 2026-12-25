@@ -146,6 +146,35 @@ public enum AgentMCPSetup {
         return .wrote(path: path)
     }
 
+    public static func codexHooksPath(home: String) -> String { home + "/.codex/hooks.json" }
+
+    public static func codexHookCommand(mcpBinaryPath: String) -> String {
+        "\"\(mcpBinaryPath)\" --codex-hook"
+    }
+
+    /// Registers a Codex SessionStart hook (exact per-tab rollout binding) in
+    /// `~/.codex/hooks.json`, preserving other hooks and backing up. Idempotent. Note:
+    /// Codex requires the user to trust a new hook (`/hooks` in the TUI) before it runs.
+    public static func applyCodexHook(mcpBinaryPath: String, home: String,
+                                      fileManager fm: FileManager = .default) throws -> ApplyResult {
+        let path = codexHooksPath(home: home)
+        let existing = fm.contents(atPath: path)
+        var root = (existing.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
+        var hooks = root["hooks"] as? [String: Any] ?? [:]
+        var sessionStart = hooks["SessionStart"] as? [[String: Any]] ?? []
+        let command = codexHookCommand(mcpBinaryPath: mcpBinaryPath)
+        let present = sessionStart.contains { group in
+            (group["hooks"] as? [[String: Any]])?.contains { ($0["command"] as? String) == command } ?? false
+        }
+        if present { return .alreadyPresent(path: path) }
+        sessionStart.append(["hooks": [["type": "command", "command": command, "timeout": 10]]])
+        hooks["SessionStart"] = sessionStart
+        root["hooks"] = hooks
+        let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        try writeBackingUp(data, to: path, previous: existing, fm: fm)
+        return .wrote(path: path)
+    }
+
     private static func writeBackingUp(_ data: Data, to path: String, previous: Data?, fm: FileManager) throws {
         let dir = (path as NSString).deletingLastPathComponent
         try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)

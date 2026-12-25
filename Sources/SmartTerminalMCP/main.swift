@@ -196,6 +196,26 @@ if CommandLine.arguments.contains("--agy-status") {
     exit(0)
 }
 
+// Codex SessionStart hook: `smart-terminal-mcp --codex-hook`. Codex runs it once per
+// session, in the tab's process (SMART_TERMINAL_TAB is set — confirmed live), piping the
+// session JSON (incl. transcript_path, the rollout file) on stdin. We stash it per-tab so
+// the app's CodexWatcher binds exactly, instead of guessing by cwd. SessionStart stdout is
+// injected into Codex's context, so we print nothing.
+func runCodexHookWriter() {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    let env = ProcessInfo.processInfo.environment
+    if let gate = env["SMART_TERMINAL_GATE"], let tab = env["SMART_TERMINAL_TAB"], !tab.isEmpty {
+        let dir = (gate as NSString).deletingLastPathComponent + "/codex-session"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? data.write(to: URL(fileURLWithPath: dir + "/" + tab + ".json"), options: .atomic)
+    }
+}
+
+if CommandLine.arguments.contains("--codex-hook") {
+    runCodexHookWriter()
+    exit(0)
+}
+
 setvbuf(stdout, nil, _IONBF, 0)
 let group = DispatchGroup()
 while let line = readLine(strippingNewline: true) {

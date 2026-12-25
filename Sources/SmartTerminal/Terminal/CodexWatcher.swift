@@ -27,11 +27,14 @@ final class CodexWatcher {
 
     func reset() { pid = 0; arguments = []; rolloutPath = nil; lastTitle = nil; lastScan = .distantPast }
 
-    func update(pid: pid_t, info: AgentProcessInfo) -> AgentSnapshot? {
+    func update(pid: pid_t, info: AgentProcessInfo, tabID: UUID) -> AgentSnapshot? {
         if pid != self.pid { self.pid = pid; arguments = info.arguments; rolloutPath = nil; lastTitle = nil; lastScan = .distantPast }
-        // Bind to the rollout. Re-scan only while unbound, and at most every ~3s (the
-        // fallback lists a directory); once bound, the path is sticky.
-        if rolloutPath == nil || !FileManager.default.fileExists(atPath: rolloutPath!) {
+        // Prefer the exact rollout path from the SessionStart hook's per-tab record
+        // (smart-terminal-mcp --codex-hook); fall back to the cwd heuristic. Codex appends
+        // and closes the rollout (no held FD), so without the hook we can only guess by cwd.
+        if let exact = Self.hookRollout(tabID: tabID), FileManager.default.fileExists(atPath: exact) {
+            rolloutPath = exact
+        } else if rolloutPath == nil || !FileManager.default.fileExists(atPath: rolloutPath!) {
             if Date().timeIntervalSince(lastScan) > 3 {
                 lastScan = Date()
                 rolloutPath = Self.findRollout(pid: pid, cwd: info.cwd)
@@ -61,6 +64,15 @@ final class CodexWatcher {
         if let ctx = state.contextTokens { usage.contextTokens = ctx; usage.peakContextTokens = ctx }
         snap.usage = usage
         return snap
+    }
+
+    /// The rollout path from the SessionStart hook's per-tab record, if present.
+    static func hookRollout(tabID: UUID) -> String? {
+        let path = ShellIntegration.supportDir.appendingPathComponent("codex-session/\(tabID.uuidString).json")
+        guard let data = try? Data(contentsOf: path),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let transcript = obj["transcript_path"] as? String, !transcript.isEmpty else { return nil }
+        return transcript
     }
 
     /// Binds the tab to its rollout: first by an open FD (works if a codex build keeps the
