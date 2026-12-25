@@ -21,11 +21,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     enum Kind { case finished, needsInput }
 
-    func post(_ kind: Kind, tabID: UUID, title: String, group: String?, detail: String?) {
+    func post(_ kind: Kind, tabID: UUID, providerName: String = "Agent", title: String, group: String?, detail: String?) {
         let content = UNMutableNotificationContent()
         switch kind {
-        case .finished: content.title = "Claude finished"
-        case .needsInput: content.title = "Claude needs you"
+        case .finished: content.title = "\(providerName) finished"
+        case .needsInput: content.title = "\(providerName) needs you"
         }
         content.subtitle = [group, title].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
         if let detail, !detail.isEmpty { content.body = String(detail.prefix(180)) }
