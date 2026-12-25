@@ -276,7 +276,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         } else {
             remotePID = 0
         }
-        let agentTTY = newTmux == nil ? ProcessInspector.ttyName(ptyMaster: view.process.childfd) : nil
+        // The agent's own tty: the tab's pty normally, or the tmux pane's tty inside tmux
+        // (that's the tty omp keys its session pointer by).
+        let agentTTY = newTmux == nil ? ProcessInspector.ttyName(ptyMaster: view.process.childfd) : tmux.pane?.paneTTY
         let newAgent = agents.update(foregroundPGID: claudeGroup, terminalTitle: title,
                                      titleNeedsRecord: claudeGroup != pgid, tty: agentTTY)
         if newAgent != nil { lastAgentPID = agents.pid }
