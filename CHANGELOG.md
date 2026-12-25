@@ -1,7 +1,7 @@
 # Changelog
 
 ## [Unreleased]
-- ⌥+Delete in a terminal tab now deletes the previous word (sends readline's meta-backspace), like Terminal.app and iTerm — regardless of the Option-as-Meta setting.
+- ⌥+Delete in a terminal tab now deletes the previous word, and ⌥+← / ⌥+→ jump by word (readline meta-backspace / meta-b / meta-f), like Terminal.app and iTerm — regardless of the Option-as-Meta setting.
 
 ## [iPad 0.9.2] - 2026-12-23
 - iPad/iPhone: `/rename` in Claude Code shows as the session's name also when you had named it on the device; whichever of the two you do last wins.
