@@ -1,5 +1,8 @@
 # Changelog
 
+## [Unreleased]
+- Right-click a tab → **Color** to give it its own color (nine colors, or Default to inherit its group). Shows in both the sidebar and the tab strip; survives restart.
+
 ## [iPad 0.9.2] - 2026-12-23
 - iPad/iPhone: `/rename` in Claude Code shows as the session's name also when you had named it on the device; whichever of the two you do last wins.
 

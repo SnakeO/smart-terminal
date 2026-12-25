@@ -492,3 +492,44 @@ func render(_ w: WindowLayout) -> String {
         do { let moved = w.shift(tab: t["d"]!, by: -1); #expect(!moved) }
     }
 }
+
+@Suite struct TabColorTests {
+    private func tab(_ w: WindowLayout, _ id: UUID) -> TerminalTab { w.tabs.first { $0.id == id }! }
+
+    @Test func overrideWinsAndClearInherits() {
+        var (w, t, g) = make("[G: a] b")
+        let group = w.group(g["G"]!) // .blue from make
+        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .blue)       // inherits group
+        #expect(tab(w, t["b"]!).effectiveColor(in: nil) == nil)           // ungrouped, no override
+        w.setTabColor(t["a"]!, to: .purple)
+        #expect(tab(w, t["a"]!).color == .purple)
+        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .purple)     // override wins
+        w.setTabColor(t["a"]!, to: nil)
+        #expect(tab(w, t["a"]!).color == nil)
+        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .blue)       // cleared → inherits again
+    }
+
+    @Test func settingColorKeepsGroupMembership() {
+        var (w, t, g) = make("[G: a]")
+        w.setTabColor(t["a"]!, to: .red)
+        #expect(tab(w, t["a"]!).groupID == g["G"]!)
+    }
+
+    @Test func codableRoundTripAllColors() throws {
+        for c in GroupColor.allCases {
+            let back = try JSONDecoder().decode(TerminalTab.self, from: JSONEncoder().encode(TerminalTab(autoTitle: "x", color: c)))
+            #expect(back.color == c)
+        }
+    }
+
+    @Test func legacyTabWithoutColorDecodesAsNil() throws {
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00CF4FC964FF","autoTitle":"Terminal"}"#
+        let decoded = try JSONDecoder().decode(TerminalTab.self, from: Data(old.utf8))
+        #expect(decoded.color == nil && decoded.autoTitle == "Terminal")
+    }
+
+    @Test func clearedColorIsOmittedFromJSON() throws {
+        let json = String(data: try JSONEncoder().encode(TerminalTab(autoTitle: "x")), encoding: .utf8)!
+        #expect(!json.contains("\"color\""))
+    }
+}

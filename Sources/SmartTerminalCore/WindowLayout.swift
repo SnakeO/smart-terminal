@@ -172,6 +172,11 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         updateTab(id) { $0.customTitle = (trimmed?.isEmpty ?? true) ? nil : trimmed }
     }
 
+    /// Sets a tab's color override (nil clears it, so the tab inherits its group again).
+    public mutating func setTabColor(_ id: UUID, to color: GroupColor?) {
+        updateTab(id) { $0.color = color }
+    }
+
     /// Removes a tab and returns it. Picks the right neighbour (else left) as new active.
     @discardableResult
     public mutating func removeTab(_ id: UUID) -> TerminalTab? {

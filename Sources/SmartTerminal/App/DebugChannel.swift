@@ -175,6 +175,9 @@ final class DebugChannel {
             }
         case "rename":
             if let t = activeTab { model.rename(tab: t.id, to: a1) }
+        case "tabColor":
+            // tabColor <grey|blue|red|yellow|green|pink|purple|cyan|orange|default>
+            if let t = activeTab { model.setTabColor(t.id, to: a1 == "default" ? nil : GroupColor(rawValue: a1)) }
         case "group":
             guard let t = activeTab else { return }
             model.createGroup(with: t.id)
