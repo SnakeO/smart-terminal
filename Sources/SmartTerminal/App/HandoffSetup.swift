@@ -37,6 +37,18 @@ enum HandoffSetup {
         } catch {
             result = "\(name): hand-off failed — \(error.localizedDescription)"
         }
+        // Codex also gets a SessionStart hook for exact per-tab session binding.
+        if id == .codex {
+            do {
+                switch try AgentMCPSetup.applyCodexHook(mcpBinaryPath: mcpBinaryPath, home: home) {
+                case .wrote: result += "; session hook added (run /hooks in Codex to trust it)"
+                case .alreadyPresent: result += "; session hook already added"
+                default: break
+                }
+            } catch {
+                result += "; session hook failed — \(error.localizedDescription)"
+            }
+        }
         // Antigravity also gets the statusLine observation command (real-time status).
         if id == .agy {
             do {
