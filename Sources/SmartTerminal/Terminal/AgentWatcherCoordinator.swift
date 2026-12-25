@@ -9,6 +9,7 @@ final class AgentWatcherCoordinator {
     private let claude = ClaudeWatcher()
     private let omp = OmpWatcher()
     private let codex = CodexWatcher()
+    private let agy = AgyWatcher()
 
     /// The process and provider behind the last non-nil snapshot (for persistence/resume).
     private(set) var pid: pid_t = 0
@@ -16,7 +17,7 @@ final class AgentWatcherCoordinator {
     private(set) var providerID: AgentProviderID = .claude
 
     var onRename: ((String) -> Void)? {
-        didSet { claude.onRename = onRename; omp.onRename = onRename; codex.onRename = onRename }
+        didSet { claude.onRename = onRename; omp.onRename = onRename; codex.onRename = onRename; agy.onRename = onRename }
     }
 
     func update(foregroundPGID: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool, tty: String?) -> AgentSnapshot? {
@@ -24,28 +25,37 @@ final class AgentWatcherCoordinator {
         if let snap = claude.update(foregroundPGID: foregroundPGID, terminalTitle: terminalTitle,
                                     titleNeedsRecord: titleNeedsRecord) {
             pid = claude.pid; arguments = claude.arguments; providerID = .claude
-            omp.reset(); codex.reset()
+            omp.reset(); codex.reset(); agy.reset()
             return snap
         }
+        // Exactly one non-Claude provider runs in a tab. Route to the one whose process is
+        // present; reset only the others, so a watcher still binding (agy reads async) is
+        // not wiped between polls.
         if let pgid = foregroundPGID {
-            // oh-my-pi
-            if let found = Self.find(OhMyPiProvider(), inGroup: pgid),
-               let snap = omp.update(pid: found.pid, info: found.info, terminalTitle: terminalTitle, tty: tty) {
-                pid = found.pid; arguments = found.info.arguments; providerID = .omp
-                codex.reset()
-                return snap
+            if let found = Self.find(OhMyPiProvider(), inGroup: pgid) {
+                codex.reset(); agy.reset()
+                return route(.omp, found) { omp.update(pid: found.pid, info: found.info, terminalTitle: terminalTitle, tty: tty) }
             }
-            // Codex
-            if let found = Self.find(CodexProvider(), inGroup: pgid),
-               let snap = codex.update(pid: found.pid, info: found.info) {
-                pid = found.pid; arguments = found.info.arguments; providerID = .codex
-                omp.reset()
-                return snap
+            if let found = Self.find(CodexProvider(), inGroup: pgid) {
+                omp.reset(); agy.reset()
+                return route(.codex, found) { codex.update(pid: found.pid, info: found.info) }
+            }
+            if let found = Self.find(AntigravityProvider(), inGroup: pgid) {
+                omp.reset(); codex.reset()
+                return route(.agy, found) { agy.update(pid: found.pid, info: found.info) }
             }
         }
-        omp.reset(); codex.reset()
+        omp.reset(); codex.reset(); agy.reset()
         pid = 0; arguments = []; providerID = .claude
         return nil
+    }
+
+    private func route(_ id: AgentProviderID, _ found: (pid: pid_t, info: AgentProcessInfo),
+                       _ observe: () -> AgentSnapshot?) -> AgentSnapshot? {
+        let snap = observe()
+        // The agent is present even when its watcher is still binding (snap == nil).
+        pid = found.pid; arguments = found.info.arguments; providerID = id
+        return snap
     }
 
     /// The first process in the group (leader or a same-group child) that `provider` claims.

@@ -63,6 +63,20 @@ live bytes.) Spends a little agent API quota.
 
 Everything else M0 set out to answer is resolved above.
 
+### agy observation via conversation_summaries.db — empirical limits (2026-12-25)
+Drove `agy` live in a tab and inspected the DB:
+- The DB opens read-only only with `?immutable=1` (the shared daemon holds a lock);
+  immutable reads **skip the WAL**, so a **just-started conversation is invisible** until
+  Antigravity checkpoints (which happens after real write activity).
+- `conversation_summaries` columns confirmed: `conversation_id, title, agent_name, status
+  (CASCADE_RUN_STATUS_*), has_waiting_steps, not_fully_idle, workspace_uris (JSON file://
+  array), killed, non_top_level, …`. Status mapping and cwd matching work (unit-tested).
+- Consequence: the DB-based `AgyWatcher` **fails safe** — it shows nothing for a fresh
+  idle session rather than wrong data, and should populate once agy checkpoints. The
+  robust fix remains a bundled **title-callback helper** (per-tab, real-time, stamps
+  SMART_TERMINAL_TAB → conversation_id), which needs its own live probing (does agy run
+  the title command per tab with our env, incl. under the shared server).
+
 ## Live-driven results (drove the real app + agents in a throwaway test instance)
 
 Launched a throwaway `scripts/test-run.sh` instance and drove it via `scripts/debug.sh`
