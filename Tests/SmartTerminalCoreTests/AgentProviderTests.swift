@@ -37,3 +37,52 @@ import Testing
         #expect(ref.providerID == AgentProviderID("future-agent"))
     }
 }
+
+@Suite struct ClaudeProviderSpecTests {
+    let claude = ClaudeCodeProvider()
+
+    @Test func claimsInteractiveClaude() {
+        #expect(claude.claims(AgentProcessInfo(arguments: ["claude"])))
+        #expect(claude.claims(AgentProcessInfo(arguments: ["claude", "--dangerously-skip-permissions"])))
+        #expect(claude.claims(AgentProcessInfo(arguments: ["/opt/homebrew/bin/claude", "--resume", "x"])))
+        // Versioned launcher (argv[0] is a version number).
+        #expect(claude.claims(AgentProcessInfo(arguments: ["2.1.358"])))
+    }
+
+    @Test func rejectsNonInteractiveAndAdmin() {
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["claude", "-p", "do a thing"])))
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["claude", "--print"])))
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["claude", "mcp", "add", "x"])))
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["claude", "update"])))
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["claude", "doctor"])))
+    }
+
+    @Test func rejectsOtherPrograms() {
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["vim", "claude.md"])))
+        #expect(!claude.claims(AgentProcessInfo(arguments: ["codex"])))
+        #expect(!claude.claims(AgentProcessInfo(arguments: [])))
+    }
+
+    @Test func parsesTitleThroughCatalog() {
+        let r = AgentProviderCatalog.parseAnyTitle("✳ Fix the bug")
+        #expect(r?.id == .claude && r?.status == .idle && r?.title == "Fix the bug")
+        let busy = AgentProviderCatalog.parseAnyTitle("◐ Working")
+        #expect(busy?.status == .busy)
+        #expect(AgentProviderCatalog.parseAnyTitle("plain shell title") == nil)
+    }
+
+    @Test func resumeCommandDispatchesToClaudeUnchanged() {
+        let ref = AgentSessionRef(sessionID: "9b4e-1", title: nil,
+                                  arguments: ["claude", "--dangerously-skip-permissions"])
+        // The public resumeCommand now dispatches via the catalog; for Claude it must
+        // equal the original Claude-style resume string.
+        #expect(ref.resumeCommand == ref.claudeResumeCommand)
+        #expect(ref.resumeCommand == "claude --dangerously-skip-permissions --resume 9b4e-1")
+    }
+
+    @Test func catalogLooksUpBuiltInProvider() {
+        #expect(AgentProviderCatalog.provider(for: .claude) != nil)
+        #expect(AgentProviderCatalog.claiming(AgentProcessInfo(arguments: ["claude"]))?.id == .claude)
+        #expect(AgentProviderCatalog.provider(for: .codex) == nil) // not shipped yet
+    }
+}

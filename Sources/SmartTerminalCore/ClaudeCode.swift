@@ -470,9 +470,13 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
     static let dropWithValue: Set<String> = ["--resume", "-r", "--session-id", "--from-pr"]
     static let dropAlone: Set<String> = ["--continue", "-c", "--fork-session"]
 
-    /// Shell command line that resumes this session with the original flags,
-    /// e.g. `claude --dangerously-skip-permissions --resume 9b4e…`.
-    public var resumeCommand: String {
+    /// Shell command line that resumes this session, dispatched to the session's
+    /// provider (Claude's is `claudeResumeCommand`; other providers override).
+    public var resumeCommand: String { AgentProviderCatalog.resumeCommand(for: self) }
+
+    /// Claude Code's resume line, with the original flags, e.g.
+    /// `claude --dangerously-skip-permissions --resume 9b4e…`.
+    public var claudeResumeCommand: String {
         var args = arguments.isEmpty ? ["claude"] : arguments
         let program = args.removeFirst()
         var kept: [String] = []
