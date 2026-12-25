@@ -178,6 +178,25 @@ final class DebugChannel {
         case "tabColor":
             // tabColor <grey|blue|red|yellow|green|pink|purple|cyan|orange|default>
             if let t = activeTab { model.setTabColor(t.id, to: a1 == "default" ? nil : GroupColor(rawValue: a1)) }
+        case "roomTalk": // roomTalk <on|off> — toggle "Agents can talk freely" on the active tab's group
+            if let g = activeTab?.groupID { model.updateGroup(g) { $0.agentsCanTalk = (a1 != "off") } }
+        case "roomProbe": // roomProbe <path> — write the active tab's room + peers as JSON
+            guard let t = activeTab else { return }
+            var result: [String: Any] = ["canTalk": false, "peers": []]
+            if let r = model.roomPeers(of: t.id) {
+                result["canTalk"] = true
+                result["room"] = r.group.name
+                result["peers"] = r.peers.map { ["tab": $0.tabID.uuidString, "title": $0.title] }
+            }
+            try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: a1))
+        case "roomSend": // roomSend <text> — broadcast from the active tab to its room
+            if let t = activeTab { _ = model.roomSend(from: t.id, to: nil, text: a1) }
+        case "roomRead": // roomRead <path> — write the active tab's unread room messages as JSON
+            guard let t = activeTab else { return }
+            _ = model.roomRead(for: t.id, wait: 0) { res in
+                let msgs = res.messages.map { ["from": $0.senderTitle, "text": $0.text] }
+                try? JSONSerialization.data(withJSONObject: ["messages": msgs], options: [.prettyPrinted]).write(to: URL(fileURLWithPath: a1))
+            }
         case "group":
             guard let t = activeTab else { return }
             model.createGroup(with: t.id)

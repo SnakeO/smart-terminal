@@ -74,6 +74,32 @@ import Testing
     }
 }
 
+@Suite struct RoomMembershipTests {
+    @Test func roommatesOnlyWithinEnabledGroup() {
+        var (layout, tabs, groups) = make("[Alpha: a b] [Beta: c d] e")
+        layout.updateGroup(groups["Alpha"]!) { $0.agentsCanTalk = true } // Beta stays off
+        let a = tabs["a"]!, b = tabs["b"]!, c = tabs["c"]!, e = tabs["e"]!
+        #expect(layout.talkingRoommates(of: a)?.map(\.id) == [b])
+        #expect(layout.talkingRoommates(of: b)?.map(\.id) == [a])
+        #expect(layout.talkingGroup(of: a)?.id == groups["Alpha"])
+        #expect(layout.talkingRoommates(of: c) == nil) // group off
+        #expect(layout.talkingRoommates(of: e) == nil) // ungrouped
+        // Enabling Beta too never makes a and c roommates (different groups).
+        layout.updateGroup(groups["Beta"]!) { $0.agentsCanTalk = true }
+        #expect(layout.talkingRoommates(of: a)?.contains { $0.id == c } == false)
+        #expect(layout.talkingRoommates(of: c)?.map(\.id) == [tabs["d"]!])
+    }
+
+    @Test func disablingRevokesMembership() {
+        var (layout, tabs, groups) = make("[Alpha: a b]")
+        layout.updateGroup(groups["Alpha"]!) { $0.agentsCanTalk = true }
+        #expect(layout.talkingRoommates(of: tabs["a"]!)?.count == 1)
+        layout.updateGroup(groups["Alpha"]!) { $0.agentsCanTalk = false }
+        #expect(layout.talkingRoommates(of: tabs["a"]!) == nil)
+        #expect(layout.talkingGroup(of: tabs["a"]!) == nil)
+    }
+}
+
 @Suite struct TabGroupPersistenceTests {
     @Test func legacyGroupWithoutFlagDecodesToFalse() throws {
         let json = #"{"id":"\#(UUID().uuidString)","name":"API","color":"blue","isCollapsed":false}"#

@@ -104,33 +104,27 @@ enum RoomError: Error {
 }
 
 extension AppModel {
-    /// The caller's group, only if the tab is open and that group allows talk. Strict:
-    /// never falls back to the foreground tab (unlike agentTab), so an agent can't reach
-    /// whatever room happens to be focused.
+    /// The caller's talk-enabled group and its window, only if the tab is open. Strict: never
+    /// falls back to the foreground tab (unlike agentTab), so an agent can't reach whatever room
+    /// happens to be focused. Membership itself is decided by WindowLayout.talkingGroup.
     private func talkRoom(of tabID: UUID) -> (windowID: UUID, group: TabGroup)? {
-        guard let wid = windowID(containingTab: tabID), let w = window(wid), let tab = w.tab(tabID),
-              let gid = tab.groupID, let g = w.group(gid), g.agentsCanTalk else { return nil }
+        guard let wid = windowID(containingTab: tabID), let g = window(wid)?.talkingGroup(of: tabID) else { return nil }
         return (wid, g)
     }
 
-    private func roommates(of tabID: UUID, in ctx: (windowID: UUID, group: TabGroup)) -> [TerminalTab] {
-        window(ctx.windowID)?.tabs.filter { $0.groupID == ctx.group.id && $0.id != tabID } ?? []
-    }
-
     func roomPeers(of tabID: UUID) -> (group: TabGroup, peers: [RoomPeer])? {
-        guard let ctx = talkRoom(of: tabID) else { return nil }
-        let peers = roommates(of: tabID, in: ctx).map {
+        guard let ctx = talkRoom(of: tabID), let mates = window(ctx.windowID)?.talkingRoommates(of: tabID) else { return nil }
+        return (ctx.group, mates.map {
             RoomPeer(tabID: $0.id, title: $0.displayTitle, provider: agents[$0.id]?.providerID.rawValue)
-        }
-        return (ctx.group, peers)
+        })
     }
 
     /// Send to one roommate, or to all of them when `recipient` is nil (broadcast to the room).
     func roomSend(from sender: UUID, to recipient: UUID?, text: String) -> Result<UUID, RoomError> {
-        guard let ctx = talkRoom(of: sender), let senderTab = window(ctx.windowID)?.tab(sender) else {
+        guard let ctx = talkRoom(of: sender), let w = window(ctx.windowID),
+              let senderTab = w.tab(sender), let mates = w.talkingRoommates(of: sender) else {
             return .failure(.unavailable)
         }
-        let mates = roommates(of: sender, in: ctx)
         let targets: [UUID]
         if let recipient {
             guard recipient != sender else { return .failure(.selfSend) }
@@ -158,9 +152,8 @@ extension AppModel {
     /// Called after every layout change: revoke rooms/tabs that no longer qualify.
     func reconcileRooms() {
         rooms.reconcile { key in
-            guard let wid = windowID(containingTab: key.recipientTabID), let w = window(wid),
-                  let tab = w.tab(key.recipientTabID), tab.groupID == key.groupID,
-                  let g = w.group(key.groupID), g.agentsCanTalk else { return false }
+            guard let wid = windowID(containingTab: key.recipientTabID),
+                  let g = window(wid)?.talkingGroup(of: key.recipientTabID), g.id == key.groupID else { return false }
             return true
         }
     }

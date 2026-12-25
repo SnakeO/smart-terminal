@@ -55,6 +55,21 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public func group(_ id: UUID) -> TabGroup? { groups[id] }
     public func tabs(in groupID: UUID) -> [TerminalTab] { tabs.filter { $0.groupID == groupID } }
 
+    // MARK: Rooms membership (the single source of truth for who may talk to whom)
+
+    /// The talk-enabled group `tabID` is in, or nil when it is ungrouped or its group has
+    /// "Agents can talk freely" off. This, and `talkingRoommates`, define room membership.
+    public func talkingGroup(of tabID: UUID) -> TabGroup? {
+        guard let t = tab(tabID), let gid = t.groupID, let g = groups[gid], g.agentsCanTalk else { return nil }
+        return g
+    }
+
+    /// The other tabs that share `tabID`'s room — nil if `tabID` is not in a talk-enabled group.
+    public func talkingRoommates(of tabID: UUID) -> [TerminalTab]? {
+        guard let g = talkingGroup(of: tabID) else { return nil }
+        return tabs.filter { $0.groupID == g.id && $0.id != tabID }
+    }
+
     /// Groups in strip order.
     public var orderedGroups: [TabGroup] {
         var seen = Set<UUID>()
