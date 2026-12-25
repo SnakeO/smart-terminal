@@ -315,7 +315,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     nonisolated func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
         MainActor.assumeIsolated {
-            let glyphStatus = ClaudeTitle.parse(title)?.status
+            let glyphStatus = AgentProviderCatalog.parseAnyTitle(title)?.status
             let statusFlipped = glyphStatus != lastGlyphStatus
             shellTitle = title
             lastGlyphStatus = glyphStatus
