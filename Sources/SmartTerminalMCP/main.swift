@@ -165,6 +165,37 @@ func handle(_ msg: [String: Any]) async {
     }
 }
 
+// Antigravity statusLine mode: `smart-terminal-mcp --agy-status`. Antigravity runs this on
+// every agent-state change, in the tab's own process (so SMART_TERMINAL_TAB is set), piping
+// its session state as JSON on stdin and showing stdout as the status line. We stash the
+// JSON per-tab for the app's AgyWatcher and print a compact line back.
+func runAgyStatusWriter() {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    let env = ProcessInfo.processInfo.environment
+    if let gate = env["SMART_TERMINAL_GATE"], let tab = env["SMART_TERMINAL_TAB"], !tab.isEmpty {
+        let dir = (gate as NSString).deletingLastPathComponent + "/agy-status"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? data.write(to: URL(fileURLWithPath: dir + "/" + tab + ".json"), options: .atomic)
+    }
+    FileHandle.standardOutput.write(Data((agyStatusLine(data) + "\n").utf8))
+}
+
+func agyStatusLine(_ data: Data) -> String {
+    guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return "antigravity" }
+    var parts: [String] = []
+    if let model = (o["model"] as? [String: Any])?["display_name"] as? String { parts.append(model) }
+    if let cw = o["context_window"] as? [String: Any], let size = cw["context_window_size"] as? Int, size > 0,
+       let u = cw["current_usage"] as? [String: Any], let input = u["input_tokens"] as? Int {
+        parts.append("\(input * 100 / size)% ctx")
+    }
+    return parts.isEmpty ? "antigravity" : "◆ " + parts.joined(separator: " · ")
+}
+
+if CommandLine.arguments.contains("--agy-status") {
+    runAgyStatusWriter()
+    exit(0)
+}
+
 setvbuf(stdout, nil, _IONBF, 0)
 let group = DispatchGroup()
 while let line = readLine(strippingNewline: true) {

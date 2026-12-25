@@ -20,7 +20,7 @@ final class AgentWatcherCoordinator {
         didSet { claude.onRename = onRename; omp.onRename = onRename; codex.onRename = onRename; agy.onRename = onRename }
     }
 
-    func update(foregroundPGID: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool, tty: String?) -> AgentSnapshot? {
+    func update(foregroundPGID: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool, tty: String?, tabID: UUID) -> AgentSnapshot? {
         // Claude first — unchanged path.
         if let snap = claude.update(foregroundPGID: foregroundPGID, terminalTitle: terminalTitle,
                                     titleNeedsRecord: titleNeedsRecord) {
@@ -42,7 +42,7 @@ final class AgentWatcherCoordinator {
             }
             if let found = Self.find(AntigravityProvider(), inGroup: pgid) {
                 omp.reset(); codex.reset()
-                return route(.agy, found) { agy.update(pid: found.pid, info: found.info) }
+                return route(.agy, found) { agy.update(pid: found.pid, info: found.info, tabID: tabID) }
             }
         }
         omp.reset(); codex.reset(); agy.reset()
