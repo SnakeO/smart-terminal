@@ -215,6 +215,13 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
 
     var shellPid: pid_t { view.process?.shellPid ?? 0 }
 
+    /// The tab's terminal device (e.g. /dev/ttys012), for matching it to an agent.
+    /// Nil until the shell's pty is up.
+    var ttyName: String? {
+        guard let fd = view.process?.childfd else { return nil }
+        return ProcessInspector.ttyName(ptyMaster: fd)
+    }
+
     /// Name of a non-shell command running in the foreground, e.g. "vim".
     var runningCommand: String? {
         guard isRunning, let pgid = ProcessInspector.foregroundGroup(ptyFD: view.process.childfd),
