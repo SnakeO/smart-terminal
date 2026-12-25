@@ -33,8 +33,12 @@ final class AgyWatcher {
 
     func reset() { pid = 0; arguments = []; convID = nil; cached = nil; lastTitle = nil; working = false }
 
-    func update(pid: pid_t, info: AgentProcessInfo) -> AgentSnapshot? {
+    func update(pid: pid_t, info: AgentProcessInfo, tabID: UUID) -> AgentSnapshot? {
         if pid != self.pid { self.pid = pid; arguments = info.arguments; convID = nil; cached = nil; lastTitle = nil }
+        // Preferred: the real-time per-tab record written by the statusLine helper
+        // (smart-terminal-mcp --agy-status). Exact binding, no WAL lag.
+        if let snap = statusRecordSnapshot(tabID: tabID, cwd: info.cwd) { cached = snap; return snap }
+        // Fallback: the summaries DB (immutable; may lag until Antigravity checkpoints).
         if !working, Date().timeIntervalSince(lastWork) > 1 {
             working = true; lastWork = Date()
             let cwd = info.cwd, id = convID, path = Self.dbPath
@@ -44,6 +48,25 @@ final class AgyWatcher {
             }
         }
         return cached
+    }
+
+    /// Builds a snapshot from the statusLine helper's per-tab record, if present.
+    private func statusRecordSnapshot(tabID: UUID, cwd: String?) -> AgentSnapshot? {
+        let path = ShellIntegration.supportDir.appendingPathComponent("agy-status/\(tabID.uuidString).json")
+        guard let data = try? Data(contentsOf: path), let st = AgyStatus.parse(data) else { return nil }
+        let title = st.title ?? cwd.map { ($0 as NSString).lastPathComponent }
+        if let t = title, t != lastTitle { lastTitle = t; onRename?(t) }
+        var snap = AgentSnapshot(status: st.status, title: title, sessionID: st.conversationID)
+        snap.providerID = .agy
+        snap.cwd = st.cwd ?? cwd
+        var usage = ClaudeUsage()
+        usage.model = st.model
+        usage.inputTokens = st.inputTokens; usage.outputTokens = st.outputTokens
+        usage.cacheReadTokens = st.cacheReadTokens; usage.cacheCreationTokens = st.cacheCreationTokens
+        if let ctx = st.contextTokens { usage.contextTokens = ctx; usage.peakContextTokens = ctx }
+        if let w = st.contextWindow { usage.declaredWindow = w }
+        snap.usage = usage
+        return snap
     }
 
     private func apply(_ found: (convID: String, row: AgyConversationRow)?, cwd: String?) {

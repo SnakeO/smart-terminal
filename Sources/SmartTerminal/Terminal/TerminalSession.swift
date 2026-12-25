@@ -278,7 +278,7 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         let agentTTY = newTmux == nil ? ProcessInspector.ttyName(ptyMaster: view.process.childfd) : nil
         let newAgent = agents.update(foregroundPGID: claudeGroup, terminalTitle: title,
-                                     titleNeedsRecord: claudeGroup != pgid, tty: agentTTY)
+                                     titleNeedsRecord: claudeGroup != pgid, tty: agentTTY, tabID: tabID)
         if newAgent != nil { lastAgentPID = agents.pid }
         let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
         if newCommand != commandLine {

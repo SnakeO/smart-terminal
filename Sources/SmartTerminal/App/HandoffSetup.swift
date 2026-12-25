@@ -22,20 +22,34 @@ enum HandoffSetup {
 
     static func install(_ id: AgentProviderID) -> String {
         let name = AgentProviderCatalog.provider(for: id)?.displayName ?? id.rawValue
+        var result: String
         do {
             switch try AgentMCPSetup.apply(for: id, mcpBinaryPath: mcpBinaryPath, home: home) {
             case .wrote(let path):
-                return "\(name): registered → \((path as NSString).abbreviatingWithTildeInPath)"
+                result = "\(name): hand-off registered → \((path as NSString).abbreviatingWithTildeInPath)"
             case .alreadyPresent(let path):
-                return "\(name): already set up (\((path as NSString).abbreviatingWithTildeInPath))"
+                result = "\(name): hand-off already set up (\((path as NSString).abbreviatingWithTildeInPath))"
             case .runCommand(let program, let args):
-                return "\(name): " + runCLI(program, args)
+                result = "\(name): " + runCLI(program, args)
             case .unsupported:
-                return "\(name): not supported"
+                result = "\(name): not supported"
             }
         } catch {
-            return "\(name): failed — \(error.localizedDescription)"
+            result = "\(name): hand-off failed — \(error.localizedDescription)"
         }
+        // Antigravity also gets the statusLine observation command (real-time status).
+        if id == .agy {
+            do {
+                switch try AgentMCPSetup.applyAgyStatusLine(mcpBinaryPath: mcpBinaryPath, home: home) {
+                case .wrote: result += "; status line enabled"
+                case .alreadyPresent: result += "; status line already enabled"
+                default: break
+                }
+            } catch {
+                result += "; status line failed — \(error.localizedDescription)"
+            }
+        }
+        return result
     }
 
     /// Runs a registration CLI through a login shell so GUI-launched Smart Terminal still

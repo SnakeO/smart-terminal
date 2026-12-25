@@ -119,6 +119,33 @@ public enum AgentMCPSetup {
         }
     }
 
+    public static func agySettingsPath(home: String) -> String {
+        home + "/.gemini/antigravity-cli/settings.json"
+    }
+
+    /// The statusLine command Antigravity runs; our helper mode of the MCP binary.
+    public static func agyStatusLineCommand(mcpBinaryPath: String) -> String {
+        "\"\(mcpBinaryPath)\" --agy-status"
+    }
+
+    /// Registers the Antigravity statusLine command (real-time, per-tab observation) in
+    /// `~/.gemini/antigravity-cli/settings.json`, preserving other settings and backing up.
+    /// Replaces any existing statusLine (kept in the `.bak`).
+    public static func applyAgyStatusLine(mcpBinaryPath: String, home: String,
+                                          fileManager fm: FileManager = .default) throws -> ApplyResult {
+        let path = agySettingsPath(home: home)
+        let existing = fm.contents(atPath: path)
+        var root = (existing.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
+        let command = agyStatusLineCommand(mcpBinaryPath: mcpBinaryPath)
+        if let sl = root["statusLine"] as? [String: Any], sl["command"] as? String == command {
+            return .alreadyPresent(path: path)
+        }
+        root["statusLine"] = ["type": "command", "command": command]
+        let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        try writeBackingUp(data, to: path, previous: existing, fm: fm)
+        return .wrote(path: path)
+    }
+
     private static func writeBackingUp(_ data: Data, to path: String, previous: Data?, fm: FileManager) throws {
         let dir = (path as NSString).deletingLastPathComponent
         try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
