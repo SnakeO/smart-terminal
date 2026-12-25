@@ -16,7 +16,7 @@ struct TabItemView: View {
     @FocusState private var fieldFocused: Bool
 
     private var isRenaming: Bool { model.renamingTabID == tab.id }
-    private var tint: Color { group?.color.color ?? .accentColor }
+    private var tint: Color { tab.effectiveColor(in: group)?.color ?? .accentColor }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -65,7 +65,7 @@ struct TabItemView: View {
             return NSItemProvider(item: tab.id.uuidString as NSString,
                                   typeIdentifier: UTType.smartTerminalTab.identifier)
         } preview: {
-            TabDragPreview(title: tab.displayTitle, color: group?.color.color)
+            TabDragPreview(title: tab.displayTitle, color: tab.effectiveColor(in: group)?.color)
         }
         .onDrop(of: [.smartTerminalTab, .smartTerminalGroup],
                 delegate: StripDropDelegate(windowID: windowID, model: model) { point in
@@ -97,16 +97,12 @@ struct TabItemView: View {
     }
 
     @ViewBuilder private var background: some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        if isActive {
-            // Same color as the terminal below, so the active tab reads as "attached".
-            shape.fill(Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)))
-                .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-        } else if let group {
-            shape.fill(group.color.color.opacity(hovering ? 0.22 : 0.12))
-        } else {
-            shape.fill(Color.primary.opacity(hovering ? 0.10 : 0.045))
-        }
+        // Active: brighter tint + colored glow, over the terminal background so it reads as
+        // attached. Inactive: a dull tint, no glow. Untinted tabs fall back to neutral grey.
+        TabSelectionBackground(
+            tint: tab.effectiveColor(in: group)?.color ?? .gray,
+            isActive: isActive, hovering: hovering, cornerRadius: 7,
+            base: isActive ? Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)) : nil)
     }
 
     /// Claude's own animated status glyph (◐ ◑ while working, ✳ idle), taken live from
@@ -180,6 +176,14 @@ struct TabContextMenu: View {
         Button("Rename Tab…") { model.renamingTabID = tab.id }
         if tab.customTitle != nil {
             Button("Use Automatic Name") { model.rename(tab: tab.id, to: nil) }
+        }
+        Divider()
+        Menu("Color") {
+            Button((tab.color == nil ? "✓ " : "") + "Default") { model.setTabColor(tab.id, to: nil) }
+            Divider()
+            ForEach(GroupColor.allCases, id: \.self) { c in
+                Button((tab.color == c ? "✓ " : "") + c.displayName) { model.setTabColor(tab.id, to: c) }
+            }
         }
         Divider()
         Button("Add Tab to New Group") { model.createGroup(with: tab.id) }

@@ -361,6 +361,11 @@ final class AppModel {
         update(wid) { $0.rename(tab: tabID, to: title) }
     }
 
+    func setTabColor(_ tabID: UUID, to color: GroupColor?) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.setTabColor(tabID, to: color) }
+    }
+
     /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
     func hostSessionRenamed(_ session: String, to name: String) {
         for tab in layout.windows.flatMap(\.tabs)

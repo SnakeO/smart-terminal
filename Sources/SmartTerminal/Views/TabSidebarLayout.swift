@@ -476,7 +476,8 @@ private struct SessionList: View {
                         switch row {
                         case .tab(let tab):
                             SessionRow(windowID: windowID, tab: tab,
-                                       group: category == .all ? tab.groupID.flatMap { window?.group($0) } : nil,
+                                       group: tab.groupID.flatMap { window?.group($0) },
+                                       showsGroupBar: category == .all,
                                        isActive: window?.activeTabID == tab.id, model: model)
                         case .unopened(let session):
                             UnopenedRow(windowID: windowID, session: session,
@@ -559,8 +560,10 @@ private struct SessionRow: View {
     private var onAccentColor: Color { paletteForAccent?.onSelection ?? .white }
     let windowID: UUID
     let tab: TerminalTab
-    /// Shown as a color bar in "All Sessions", where rows from different groups mix.
+    /// The tab's group — always passed, so the tab's color can inherit it even in a
+    /// single-group view; `showsGroupBar` decides whether the membership bar is drawn.
     let group: TabGroup?
+    let showsGroupBar: Bool
     let isActive: Bool
     let model: AppModel
 
@@ -570,10 +573,11 @@ private struct SessionRow: View {
 
     private var isRenaming: Bool { model.renamingTabID == tab.id }
     private var agent: AgentSnapshot? { model.agents[tab.id] }
+    private var effectiveColor: GroupColor? { tab.effectiveColor(in: group) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if let group {
+            if showsGroupBar, let group {
                 Capsule().fill(group.color.color).frame(width: 3)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -581,22 +585,22 @@ private struct SessionRow: View {
                     indicator
                     titleView
                     Spacer(minLength: 4)
-                    if let tmux = tmuxPill { TmuxPill(label: tmux.label, help: tmux.help, onAccent: isActive) }
+                    if let tmux = tmuxPill { TmuxPill(label: tmux.label, help: tmux.help, onAccent: false) }
                     closeButton.opacity(hovering || isActive ? 1 : 0)
                 }
                 // Always a second line, so every row is at least as tall (and as easy to hit).
                 if let git = model.git.status(for: Self.folder(of: tab, model: model)) {
-                    GitLine(status: git, folder: folderLabel, onAccent: isActive)
+                    GitLine(status: git, folder: folderLabel, onAccent: false)
                 } else {
                     Text(detail ?? " ")
                         .font(.callout)
-                        .foregroundStyle(isActive ? AnyShapeStyle(onAccentColor.opacity(0.85)) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 if let prompt = agent?.lastPrompt {
                     Text(prompt)
                         .font(.callout)
-                        .foregroundStyle(isActive ? AnyShapeStyle(onAccentColor.opacity(0.7)) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(.tertiary)
                         .lineLimit(2)
                 }
             }
@@ -604,10 +608,9 @@ private struct SessionRow: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isActive ? AnyShapeStyle(paletteForAccent?.selection ?? Color.accentColor) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.06 : 0)))
+            TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering, cornerRadius: 8)
         }
-        .foregroundStyle(isActive ? onAccentColor : Color.primary)
+        .foregroundStyle(.primary)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
         .onChange(of: model.currentDrag) { _, _ in hovering = false }
