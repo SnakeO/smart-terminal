@@ -18,11 +18,11 @@ struct TabSelectionBackground: View {
         ZStack {
             if let base { shape.fill(base) }
             if isActive {
-                shape.fill(tint.opacity(0.26))
-                shape.strokeBorder(tint.opacity(0.85), lineWidth: 1.25)
-                    .shadow(color: tint.opacity(0.55), radius: 5) // the glow — active only
+                shape.fill(tint) // solid, full-strength color
+                shape.strokeBorder(tint, lineWidth: 1.5)
+                    .shadow(color: tint.opacity(0.7), radius: 7) // the glow — active only
             } else {
-                shape.fill(tint.opacity(hovering ? 0.16 : 0.09))
+                shape.fill(tint.opacity(hovering ? 0.55 : 0.40))
             }
         }
     }

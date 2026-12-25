@@ -4,7 +4,8 @@
 - Rooms: the agents running in a tab group's tabs can now message each other. Tick **Agents can talk freely** in a group's context menu, and the agents in that group get `room_peers`, `room_send` and `room_read` tools (via smart-terminal-mcp) to coordinate. Messages are scoped to the group, delivered without a prompt, never typed into a terminal, and never persisted; off by default, and kept local to this Mac.
 - ⌥+Delete in a terminal tab now deletes the previous word (sends readline's meta-backspace), like Terminal.app and iTerm — regardless of the Option-as-Meta setting.
 - Right-click a tab → **Color** to give it its own color (nine colors, or Default to inherit its group). Shows in both the sidebar and the tab strip; survives restart.
-- The active tab is now brighter and glows in its own color; other tabs stay dull with no glow (replaces the fixed orange active highlight). Sidebar rows are spaced a little apart as cards, so the old row hairlines are gone.
+- The active tab fills with its own color at full strength and glows; other tabs show a dimmer-but-clearly-coloured version with no glow (replaces the fixed orange active highlight). The active tab's text switches to a dark on-colour so light colours stay readable. Sidebar rows are spaced a little apart as cards, so the old row hairlines are gone.
+- Fixed: the sessions column's "All Sessions" header was indented as though the groups sidebar were collapsed — the test used a screen coordinate, so it depended on where the window sat — and now stays left-aligned whenever the sidebar is open.
 
 ## [iPad 0.9.2] - 2026-12-23
 - iPad/iPhone: `/rename` in Claude Code shows as the session's name also when you had named it on the device; whichever of the two you do last wins.
