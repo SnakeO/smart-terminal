@@ -102,4 +102,28 @@ enum ProcessInspector {
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000
     }
+
+    /// Regular-file paths a process currently has open (its vnode fds). Used to bind a
+    /// tab to the agent session file it is writing (e.g. codex's rollout .jsonl).
+    static func openFiles(of pid: pid_t) -> [String] {
+        guard pid > 0 else { return [] }
+        let bufSize = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard bufSize > 0 else { return [] }
+        let capacity = Int(bufSize) / MemoryLayout<proc_fdinfo>.stride + 8
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: capacity)
+        let n = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, Int32(capacity * MemoryLayout<proc_fdinfo>.stride))
+        guard n > 0 else { return [] }
+        let count = Int(n) / MemoryLayout<proc_fdinfo>.stride
+        var paths: [String] = []
+        for i in 0..<min(count, fds.count) where fds[i].proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+            var vi = vnode_fdinfowithpath()
+            let sz = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+            guard proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDVNODEPATHINFO, &vi, sz) == sz else { continue }
+            let path = withUnsafePointer(to: &vi.pvip.vip_path) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+            }
+            if !path.isEmpty { paths.append(path) }
+        }
+        return paths
+    }
 }
