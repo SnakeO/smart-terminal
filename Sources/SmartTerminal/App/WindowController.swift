@@ -4,12 +4,29 @@ import SmartTerminalCore
 
 final class TerminalWindow: NSWindow {
     var windowID: UUID!
+    /// We consumed the ⌥+Delete key-down; consume its key-up too (Option may be released
+    /// first, so track it rather than re-checking the modifier on release).
+    private var swallowedOptionDeleteUp = false
 
     /// Locked: the lock lies over the window, and a key aimed at a terminal behind
     /// it is dropped here (SwiftTerm's own key handling can't be overridden).
+    /// We also intercept ⌥+Delete here — for the same reason, SwiftTerm's keyDown can't be
+    /// overridden — and send meta-backspace so the shell deletes the previous word.
     override func sendEvent(_ event: NSEvent) {
         if AppLock.shared.locked, [.keyDown, .keyUp].contains(event.type), firstResponder is SmartTerminalView {
             return
+        }
+        if let term = firstResponder as? SmartTerminalView, event.keyCode == 51 { // 51 = Delete (Backspace)
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+            if event.type == .keyDown, mods == .option {
+                term.send(txt: "\u{1b}\u{7f}") // ESC+DEL = readline backward-kill-word
+                swallowedOptionDeleteUp = true
+                return
+            }
+            if event.type == .keyUp, swallowedOptionDeleteUp {
+                swallowedOptionDeleteUp = false
+                return
+            }
         }
         super.sendEvent(event)
     }
