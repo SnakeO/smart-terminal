@@ -8,6 +8,7 @@ import SmartTerminalCore
 final class AgentWatcherCoordinator {
     private let claude = ClaudeWatcher()
     private let omp = OmpWatcher()
+    private let agy = AgyWatcher()
 
     /// The process and provider behind the last non-nil snapshot (for persistence/resume).
     private(set) var pid: pid_t = 0
@@ -15,7 +16,7 @@ final class AgentWatcherCoordinator {
     private(set) var providerID: AgentProviderID = .claude
 
     var onRename: ((String) -> Void)? {
-        didSet { claude.onRename = onRename; omp.onRename = onRename }
+        didSet { claude.onRename = onRename; omp.onRename = onRename; agy.onRename = onRename }
     }
 
     func update(foregroundPGID: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool, tty: String?) -> AgentSnapshot? {
@@ -23,19 +24,32 @@ final class AgentWatcherCoordinator {
         if let snap = claude.update(foregroundPGID: foregroundPGID, terminalTitle: terminalTitle,
                                     titleNeedsRecord: titleNeedsRecord) {
             pid = claude.pid; arguments = claude.arguments; providerID = .claude
+            omp.reset(); agy.reset()
             return snap
         }
-        // oh-my-pi: find its process in the group by argv, then observe it.
-        if let pgid = foregroundPGID, let found = Self.find(OhMyPiProvider(), inGroup: pgid) {
-            if let snap = omp.update(pid: found.pid, info: found.info, terminalTitle: terminalTitle, tty: tty) {
-                pid = found.pid; arguments = found.info.arguments; providerID = .omp
-                return snap
+        // Route to the non-Claude provider present in the group; reset only the others, so a
+        // watcher still binding (agy reads async) is not wiped between polls.
+        if let pgid = foregroundPGID {
+            if let found = Self.find(OhMyPiProvider(), inGroup: pgid) {
+                agy.reset()
+                return route(.omp, found) { omp.update(pid: found.pid, info: found.info, terminalTitle: terminalTitle, tty: tty) }
             }
-        } else {
-            omp.reset()
+            if let found = Self.find(AntigravityProvider(), inGroup: pgid) {
+                omp.reset()
+                return route(.agy, found) { agy.update(pid: found.pid, info: found.info) }
+            }
         }
+        omp.reset(); agy.reset()
         pid = 0; arguments = []; providerID = .claude
         return nil
+    }
+
+    private func route(_ id: AgentProviderID, _ found: (pid: pid_t, info: AgentProcessInfo),
+                       _ observe: () -> AgentSnapshot?) -> AgentSnapshot? {
+        let snap = observe()
+        // The agent is present even when its watcher is still binding (snap == nil).
+        pid = found.pid; arguments = found.info.arguments; providerID = id
+        return snap
     }
 
     /// The first process in the group (leader or a same-group child) that `provider` claims.

@@ -1,0 +1,110 @@
+import Foundation
+import SQLite3
+import SmartTerminalCore
+
+/// Observes a Google Antigravity (`agy`) session in a tab. Binds to a conversation by
+/// matching the tab's cwd against `conversation_summaries.workspace_uris`, then reads
+/// status/title from that table. The DB is read read-only/immutable off the main thread.
+///
+/// First-cut limits: immutable reads skip the WAL, so status can lag until Antigravity
+/// checkpoints; token/context usage isn't in this table, so none is shown; two agy
+/// conversations in one folder can't be told apart. The planned refinement is a bundled
+/// title-callback helper that stamps SMART_TERMINAL_TAB → conversation_id per tab.
+@MainActor
+final class AgyWatcher {
+    var onRename: ((String) -> Void)?
+    private(set) var pid: pid_t = 0
+    private(set) var arguments: [String] = []
+    private var convID: String?
+    private var cached: AgentSnapshot?
+    private var lastTitle: String?
+    private var lastWork = Date.distantPast
+    private var working = false
+
+    private static var dbPath: String {
+        let base: URL
+        if let d = ProcessInfo.processInfo.environment["ANTIGRAVITY_CLI_DATA_DIR"], !d.isEmpty {
+            base = URL(fileURLWithPath: d, isDirectory: true)
+        } else {
+            base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+        }
+        return base.appendingPathComponent("conversation_summaries.db").path
+    }
+
+    func reset() { pid = 0; arguments = []; convID = nil; cached = nil; lastTitle = nil; working = false }
+
+    func update(pid: pid_t, info: AgentProcessInfo) -> AgentSnapshot? {
+        if pid != self.pid { self.pid = pid; arguments = info.arguments; convID = nil; cached = nil; lastTitle = nil }
+        if !working, Date().timeIntervalSince(lastWork) > 1 {
+            working = true; lastWork = Date()
+            let cwd = info.cwd, id = convID, path = Self.dbPath
+            Task.detached(priority: .utility) {
+                let found = AgyWatcher.read(dbPath: path, cwd: cwd, convID: id)
+                await MainActor.run { self.apply(found, cwd: cwd) }
+            }
+        }
+        return cached
+    }
+
+    private func apply(_ found: (convID: String, row: AgyConversationRow)?, cwd: String?) {
+        working = false
+        guard let found else { cached = nil; return }
+        convID = found.convID
+        let row = found.row
+        let title = row.displayTitle ?? cwd.map { ($0 as NSString).lastPathComponent }
+        if let t = title, t != lastTitle { lastTitle = t; onRename?(t) }
+        var snap = AgentSnapshot(status: row.agentStatus, title: title, sessionID: found.convID)
+        snap.providerID = .agy
+        snap.cwd = cwd
+        cached = snap
+    }
+
+    // MARK: - SQLite (off the main thread)
+
+    /// Reads the bound conversation by id, or binds by cwd (newest matching workspace).
+    nonisolated static func read(dbPath: String, cwd: String?, convID: String?) -> (convID: String, row: AgyConversationRow)? {
+        guard FileManager.default.fileExists(atPath: dbPath) else { return nil }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2("file:\(dbPath)?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else {
+            if db != nil { sqlite3_close(db) }
+            return nil
+        }
+        defer { sqlite3_close(db) }
+
+        if let convID, let row = queryByID(db, convID) { return (convID, row) }
+        guard let cwd else { return nil }
+        return scanByCwd(db, cwd: cwd)
+    }
+
+    private nonisolated static let cols = "conversation_id, title, agent_name, status, has_waiting_steps, not_fully_idle, workspace_uris"
+
+    private nonisolated static func queryByID(_ db: OpaquePointer?, _ convID: String) -> AgyConversationRow? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT \(cols) FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_text(stmt, 1, convID, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) // SQLITE_TRANSIENT
+        return sqlite3_step(stmt) == SQLITE_ROW ? rowValue(stmt) : nil
+    }
+
+    private nonisolated static func scanByCwd(_ db: OpaquePointer?, cwd: String) -> (convID: String, row: AgyConversationRow)? {
+        var stmt: OpaquePointer?
+        let sql = "SELECT \(cols) FROM conversation_summaries WHERE killed = 0 AND non_top_level = 0 ORDER BY last_modified_time DESC LIMIT 200"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let row = rowValue(stmt)
+            if row.matches(cwd: cwd) { return (row.conversationID, row) }
+        }
+        return nil
+    }
+
+    private nonisolated static func rowValue(_ stmt: OpaquePointer?) -> AgyConversationRow {
+        func text(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
+        func int(_ i: Int32) -> Int { Int(sqlite3_column_int64(stmt, i)) }
+        return AgyConversationRow(
+            conversationID: text(0), title: text(1),
+            agentName: text(2).isEmpty ? nil : text(2),
+            status: text(3), hasWaitingSteps: int(4) != 0, notFullyIdle: int(5) != 0,
+            workspaceURIsJSON: text(6))
+    }
+}
