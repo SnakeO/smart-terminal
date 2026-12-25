@@ -82,9 +82,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// What to persist so this Claude session can be resumed after a restart.
     var agentRef: AgentSessionRef? {
         guard let agent, let id = agent.sessionID else { return nil }
-        return AgentSessionRef(sessionID: id, title: agent.title, arguments: claude.arguments, cwd: agent.cwd)
+        return AgentSessionRef(sessionID: id, title: agent.title, arguments: agents.arguments, cwd: agent.cwd,
+                               providerID: agents.providerID)
     }
-    private let claude = ClaudeWatcher()
+    private let agents = AgentWatcherCoordinator()
     /// Set while a tmux client is in front: the session it shows (persisted for after a restart).
     private(set) var tmuxSession: TmuxSessionRef?
     /// Set while ssh to tmux on another host is in front (persisted for after a restart).
@@ -104,8 +105,8 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     var onTerminalTitle: ((TerminalSession) -> Void)?
     /// `/rename` in the tab's Claude.
     var onRename: ((String) -> Void)? {
-        get { claude.onRename }
-        set { claude.onRename = newValue }
+        get { agents.onRename }
+        set { agents.onRename = newValue }
     }
     /// Terminal.app-style process part: "caffeinate ◂ claude --dangerously-skip-permissions", or "-zsh".
     private(set) var commandLine: String?
@@ -275,8 +276,10 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         } else {
             remotePID = 0
         }
-        let newAgent = claude.update(foregroundPGID: claudeGroup, terminalTitle: title, titleNeedsRecord: claudeGroup != pgid)
-        if newAgent != nil { lastAgentPID = claude.pid }
+        let agentTTY = newTmux == nil ? ProcessInspector.ttyName(ptyMaster: view.process.childfd) : nil
+        let newAgent = agents.update(foregroundPGID: claudeGroup, terminalTitle: title,
+                                     titleNeedsRecord: claudeGroup != pgid, tty: agentTTY)
+        if newAgent != nil { lastAgentPID = agents.pid }
         let newCommand = Self.describeCommand(leader: pgid, shell: shellPath)
         if newCommand != commandLine {
             commandLine = newCommand
