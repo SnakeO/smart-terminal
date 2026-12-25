@@ -8,6 +8,7 @@ import SmartTerminalCore
 final class AgentWatcherCoordinator {
     private let claude = ClaudeWatcher()
     private let omp = OmpWatcher()
+    private let codex = CodexWatcher()
 
     /// The process and provider behind the last non-nil snapshot (for persistence/resume).
     private(set) var pid: pid_t = 0
@@ -15,7 +16,7 @@ final class AgentWatcherCoordinator {
     private(set) var providerID: AgentProviderID = .claude
 
     var onRename: ((String) -> Void)? {
-        didSet { claude.onRename = onRename; omp.onRename = onRename }
+        didSet { claude.onRename = onRename; omp.onRename = onRename; codex.onRename = onRename }
     }
 
     func update(foregroundPGID: pid_t?, terminalTitle: String?, titleNeedsRecord: Bool, tty: String?) -> AgentSnapshot? {
@@ -23,17 +24,26 @@ final class AgentWatcherCoordinator {
         if let snap = claude.update(foregroundPGID: foregroundPGID, terminalTitle: terminalTitle,
                                     titleNeedsRecord: titleNeedsRecord) {
             pid = claude.pid; arguments = claude.arguments; providerID = .claude
+            omp.reset(); codex.reset()
             return snap
         }
-        // oh-my-pi: find its process in the group by argv, then observe it.
-        if let pgid = foregroundPGID, let found = Self.find(OhMyPiProvider(), inGroup: pgid) {
-            if let snap = omp.update(pid: found.pid, info: found.info, terminalTitle: terminalTitle, tty: tty) {
+        if let pgid = foregroundPGID {
+            // oh-my-pi
+            if let found = Self.find(OhMyPiProvider(), inGroup: pgid),
+               let snap = omp.update(pid: found.pid, info: found.info, terminalTitle: terminalTitle, tty: tty) {
                 pid = found.pid; arguments = found.info.arguments; providerID = .omp
+                codex.reset()
                 return snap
             }
-        } else {
-            omp.reset()
+            // Codex
+            if let found = Self.find(CodexProvider(), inGroup: pgid),
+               let snap = codex.update(pid: found.pid, info: found.info) {
+                pid = found.pid; arguments = found.info.arguments; providerID = .codex
+                omp.reset()
+                return snap
+            }
         }
+        omp.reset(); codex.reset()
         pid = 0; arguments = []; providerID = .claude
         return nil
     }
