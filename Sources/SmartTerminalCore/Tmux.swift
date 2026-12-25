@@ -6,25 +6,30 @@ public struct TmuxPane: Equatable, Sendable {
     public var paneID: String
     /// The pane's own process (usually a shell, or `zsh -c …` for a command pane).
     public var panePID: Int32
+    /// The pane's tty, e.g. "/dev/ttys030" — the tty a program in the pane sees as stdin,
+    /// so agents that key per-terminal state by tty (omp) can be bound inside tmux.
+    public var paneTTY: String
     /// What the program in the pane set as its title (Claude's "✳ Fix the bug").
     public var title: String
 
-    public init(session: String, paneID: String, panePID: Int32, title: String) {
-        self.session = session; self.paneID = paneID; self.panePID = panePID; self.title = title
+    public init(session: String, paneID: String, panePID: Int32, paneTTY: String = "", title: String) {
+        self.session = session; self.paneID = paneID; self.panePID = panePID
+        self.paneTTY = paneTTY; self.title = title
     }
 
     /// Fields for `list-clients -F`, tab-separated, one line per client; parsed by `parse`.
     /// Not `display-message -c <tty>`: without `-t` its formats describe tmux's most
     /// recently active client, whichever tty is named, so every tab saw the same pane.
-    public static let format = "#{client_tty}\t#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_title}"
+    /// pane_title stays last (it can contain tabs).
+    public static let format = "#{client_tty}\t#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_tty}\t#{pane_title}"
 
     /// The pane shown by the client on `clientTTY` (e.g. "/dev/ttys012").
     public static func parse(_ output: String, clientTTY: String) -> TmuxPane? {
         for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
-            let f = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
-            guard f.count >= 4, f[0] == clientTTY else { continue }
+            let f = line.split(separator: "\t", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
+            guard f.count >= 5, f[0] == clientTTY else { continue }
             guard !f[1].isEmpty, let pid = Int32(f[3]), pid > 0 else { return nil }
-            return TmuxPane(session: f[1], paneID: f[2], panePID: pid, title: f.count > 4 ? f[4] : "")
+            return TmuxPane(session: f[1], paneID: f[2], panePID: pid, paneTTY: f[4], title: f.count > 5 ? f[5] : "")
         }
         return nil
     }

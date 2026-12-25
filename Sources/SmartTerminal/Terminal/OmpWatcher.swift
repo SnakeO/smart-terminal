@@ -80,10 +80,16 @@ final class OmpWatcher {
     // MARK: - Pointer
 
     static func readPointer(tty: String) -> OmpSessionPointer? {
-        let key = (tty as NSString).lastPathComponent
-        let url = agentDir.appendingPathComponent("terminal-sessions/\(key)")
+        let url = agentDir.appendingPathComponent("terminal-sessions/\(terminalKey(tty: tty))")
         guard let contents = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return OmpSessionPointer.parse(contents)
+    }
+
+    /// omp's terminal-id for a tty: the path under `/dev/` with `/` → `-`
+    /// (`/dev/ttys030` → `ttys030`, `/dev/pts/3` → `pts-3`). Matches oh-my-pi's getTerminalId.
+    static func terminalKey(tty: String) -> String {
+        guard tty.hasPrefix("/dev/") else { return (tty as NSString).lastPathComponent }
+        return String(tty.dropFirst(5)).replacingOccurrences(of: "/", with: "-")
     }
 
     static func sessionID(fromFile path: String) -> String? {
