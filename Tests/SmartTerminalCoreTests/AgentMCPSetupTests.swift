@@ -100,4 +100,27 @@ import Testing
             #expect(program == "claude")
         } else { Issue.record("expected runCommand for claude") }
     }
+
+    @Test func codexHookRegistration() throws {
+        let fm = FileManager.default
+        let home = NSTemporaryDirectory() + "cxhome-" + UUID().uuidString
+        defer { try? fm.removeItem(atPath: home) }
+        let path = home + "/.codex/hooks.json"
+        try fm.createDirectory(atPath: home + "/.codex", withIntermediateDirectories: true)
+        // Pre-existing unrelated hook must be preserved.
+        try #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}"#.data(using: .utf8)!
+            .write(to: URL(fileURLWithPath: path))
+
+        let r = try AgentMCPSetup.applyCodexHook(mcpBinaryPath: mcp, home: home)
+        #expect(r == .wrote(path: path))
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as! [String: Any]
+        let hooks = root["hooks"] as! [String: Any]
+        #expect(hooks["Stop"] != nil) // preserved
+        let ss = hooks["SessionStart"] as! [[String: Any]]
+        let cmd = ((ss.first?["hooks"] as? [[String: Any]])?.first?["command"]) as? String
+        #expect(cmd?.contains("--codex-hook") == true)
+        #expect(fm.fileExists(atPath: path + ".bak"))
+        // Idempotent.
+        #expect(try AgentMCPSetup.applyCodexHook(mcpBinaryPath: mcp, home: home) == .alreadyPresent(path: path))
+    }
 }
