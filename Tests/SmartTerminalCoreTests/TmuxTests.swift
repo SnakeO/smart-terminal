@@ -4,17 +4,18 @@ import Testing
 
 @Suite struct TmuxTests {
     @Test func parsesListClients() {
-        let out = "/dev/ttys018\tlucas-xystra\t%9\t22293\t◐ Xystra build\n"
-            + "/dev/ttys012\tlucas-acme\t%5\t38553\t✳ Add Stripe webhook retries\n"
+        let out = "/dev/ttys018\tlucas-xystra\t%9\t22293\t/dev/ttys019\t◐ Xystra build\n"
+            + "/dev/ttys012\tlucas-acme\t%5\t38553\t/dev/ttys013\t✳ Add Stripe webhook retries\n"
         // The row for this tab's client, not the first (most recently active) one.
         #expect(TmuxPane.parse(out, clientTTY: "/dev/ttys012")
-            == TmuxPane(session: "lucas-acme", paneID: "%5", panePID: 38553, title: "✳ Add Stripe webhook retries"))
+            == TmuxPane(session: "lucas-acme", paneID: "%5", panePID: 38553, paneTTY: "/dev/ttys013", title: "✳ Add Stripe webhook retries"))
         #expect(TmuxPane.parse(out, clientTTY: "/dev/ttys001") == nil)
-        // A title can contain tabs; it's the last field.
-        #expect(TmuxPane.parse("t\ts\t%1\t42\ta\tb", clientTTY: "t")?.title == "a\tb")
-        #expect(TmuxPane.parse("t\ts\t%1\t42", clientTTY: "t")?.title == "")
+        // A title can contain tabs; it's the last field (after pane_tty).
+        #expect(TmuxPane.parse("t\ts\t%1\t42\t/dev/p\ta\tb", clientTTY: "t")?.title == "a\tb")
+        #expect(TmuxPane.parse("t\ts\t%1\t42\t/dev/p", clientTTY: "t")?.title == "")
+        #expect(TmuxPane.parse("t\ts\t%1\t42\t/dev/p", clientTTY: "t")?.paneTTY == "/dev/p")
         #expect(TmuxPane.parse("", clientTTY: "t") == nil)
-        #expect(TmuxPane.parse("t\ts\t%1\tnot-a-pid\tx", clientTTY: "t") == nil)
+        #expect(TmuxPane.parse("t\ts\t%1\tnot-a-pid\t/dev/p\tx", clientTTY: "t") == nil)
     }
 
     @Test func socketArgsFromClientCommandLine() {
