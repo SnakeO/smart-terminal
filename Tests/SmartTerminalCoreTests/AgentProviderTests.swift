@@ -80,9 +80,75 @@ import Testing
         #expect(ref.resumeCommand == "claude --dangerously-skip-permissions --resume 9b4e-1")
     }
 
-    @Test func catalogLooksUpBuiltInProvider() {
-        #expect(AgentProviderCatalog.provider(for: .claude) != nil)
+    @Test func catalogLooksUpBuiltInProviders() {
+        for id: AgentProviderID in [.claude, .codex, .omp, .agy] {
+            #expect(AgentProviderCatalog.provider(for: id)?.id == id)
+        }
         #expect(AgentProviderCatalog.claiming(AgentProcessInfo(arguments: ["claude"]))?.id == .claude)
-        #expect(AgentProviderCatalog.provider(for: .codex) == nil) // not shipped yet
+        #expect(AgentProviderCatalog.provider(for: AgentProviderID("nope")) == nil)
     }
+}
+
+@Suite struct CodexProviderTests {
+    let p = CodexProvider()
+    @Test func claimsInteractive() {
+        #expect(p.claims(AgentProcessInfo(arguments: ["codex"])))
+        #expect(p.claims(AgentProcessInfo(arguments: ["codex", "resume"])))
+        #expect(p.claims(AgentProcessInfo(arguments: ["codex", "investigate this"])))
+        #expect(p.claims(AgentProcessInfo(arguments: ["/opt/homebrew/lib/node_modules/@openai/codex/.../bin/codex"])))
+    }
+    @Test func rejectsAdminAndDaemons() {
+        #expect(!p.claims(AgentProcessInfo(arguments: ["codex", "app-server"])))  // the always-running daemon
+        #expect(!p.claims(AgentProcessInfo(arguments: ["codex", "exec", "x"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["codex", "mcp", "list"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["codex", "-p", "x"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["vim", "codex.md"])))
+    }
+    @Test func noTitleStatus() { #expect(p.parseTitle("codex") == nil) }
+    @Test func resume() { #expect(p.resumeCommand(for: AgentSessionRef(sessionID: "ab-1", title: nil, arguments: [], providerID: .codex)) == "codex resume ab-1") }
+}
+
+@Suite struct OhMyPiProviderTests {
+    let p = OhMyPiProvider()
+    @Test func claimsOmpAndBunLauncher() {
+        #expect(p.claims(AgentProcessInfo(arguments: ["omp"])))
+        #expect(p.claims(AgentProcessInfo(comm: "bun", arguments: ["bun", "/Users/me/.local/share/omp-sidebar/bin/omp"])))
+    }
+    @Test func rejectsAdmin() {
+        #expect(!p.claims(AgentProcessInfo(arguments: ["omp", "acp"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["omp", "export"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["omp", "-p", "x"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["bun", "server.js"])))
+    }
+    @Test func parsesTitleGlyphs() {
+        // Real captures from M0.
+        #expect(p.parseTitle("π > smart-terminal").map { "\($0.status) \($0.title)" } == "idle smart-terminal")
+        #expect(p.parseTitle("π ⠙ smart-terminal")?.status == .busy)
+        #expect(p.parseTitle("π ! needs you")?.status == .waiting)
+        #expect(p.parseTitle("π > 🏓 PONG: Reply").map { "\($0.status) \($0.title)" } == "idle 🏓 PONG: Reply")
+        #expect(p.parseTitle("ls -la") == nil)
+        #expect(p.parseTitle("✳ a Claude title") == nil)
+    }
+    @Test func routedByCatalog() {
+        let r = AgentProviderCatalog.parseAnyTitle("π ⠙ build")
+        #expect(r?.id == .omp && r?.status == .busy)
+        // A Claude title still routes to Claude, not omp.
+        #expect(AgentProviderCatalog.parseAnyTitle("✳ fix")?.id == .claude)
+    }
+}
+
+@Suite struct AntigravityProviderTests {
+    let p = AntigravityProvider()
+    @Test func claimsInteractive() {
+        #expect(p.claims(AgentProcessInfo(arguments: ["agy"])))
+        #expect(p.claims(AgentProcessInfo(arguments: ["agy", "--mode", "plan"])))
+        #expect(p.claims(AgentProcessInfo(arguments: ["agy", "-r", "id"])))
+    }
+    @Test func rejectsAdminAndServer() {
+        #expect(!p.claims(AgentProcessInfo(arguments: ["agy", "acp"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["agy", "server", "start"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["agy", "mcp", "add", "x"])))
+        #expect(!p.claims(AgentProcessInfo(arguments: ["agy", "-p", "x"])))
+    }
+    @Test func resume() { #expect(p.resumeCommand(for: AgentSessionRef(sessionID: "c-9", title: nil, arguments: [], providerID: .agy)) == "agy --conversation c-9") }
 }

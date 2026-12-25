@@ -48,7 +48,9 @@ public protocol AgentProviderSpec: Sendable {
 /// naming an unknown one still decodes (see `AgentProviderID`) and simply has no catalog
 /// entry until a build ships it.
 public enum AgentProviderCatalog {
-    public static let all: [any AgentProviderSpec] = [ClaudeCodeProvider()]
+    public static let all: [any AgentProviderSpec] = [
+        ClaudeCodeProvider(), CodexProvider(), OhMyPiProvider(), AntigravityProvider(),
+    ]
 
     public static func provider(for id: AgentProviderID) -> (any AgentProviderSpec)? {
         all.first { $0.id == id }
