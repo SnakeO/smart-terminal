@@ -96,16 +96,12 @@ struct TabItemView: View {
     }
 
     @ViewBuilder private var background: some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        if isActive {
-            // Same color as the terminal below, so the active tab reads as "attached".
-            shape.fill(Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)))
-                .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-        } else if let c = tab.effectiveColor(in: group)?.color {
-            shape.fill(c.opacity(hovering ? 0.22 : 0.12))
-        } else {
-            shape.fill(Color.primary.opacity(hovering ? 0.10 : 0.045))
-        }
+        // Active: brighter tint + colored glow, over the terminal background so it reads as
+        // attached. Inactive: a dull tint, no glow. Untinted tabs fall back to neutral grey.
+        TabSelectionBackground(
+            tint: tab.effectiveColor(in: group)?.color ?? .gray,
+            isActive: isActive, hovering: hovering, cornerRadius: 7,
+            base: isActive ? Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)) : nil)
     }
 
     /// Claude's own animated status glyph (◐ ◑ while working, ✳ idle), taken live from
