@@ -471,8 +471,9 @@ private struct SessionList: View {
         VStack(spacing: 0) {
             header(count: rows.count)
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                // A little space between the card-style rows, so no hairline is needed.
+                LazyVStack(spacing: 5) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { _, row in
                         switch row {
                         case .tab(let tab):
                             SessionRow(windowID: windowID, tab: tab,
@@ -483,10 +484,6 @@ private struct SessionList: View {
                             UnopenedRow(windowID: windowID, session: session,
                                         group: category == .all ? model.shared.group(of: session.name).flatMap(model.group) : nil,
                                         model: model)
-                        }
-                        // Mail's hairlines between rows, left out next to the selection.
-                        if i + 1 < rows.count, let active = window?.activeTabID, row.tabID != active, rows[i + 1].tabID != active {
-                            Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
                         }
                     }
                     if category == .ungrouped, model.host.unreachable {
