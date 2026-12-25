@@ -175,6 +175,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         NSApp.activate()
     }
 
+    @objc func setupAgentHandoff(_ sender: Any?) {
+        let results = HandoffSetup.installAll()
+        let alert = NSAlert()
+        alert.messageText = "Agent Command Hand-Off"
+        alert.informativeText = "Registered Smart Terminal's command hand-off with your coding agents. "
+            + "Restart an agent for it to pick up the new tool.\n\n"
+            + results.map { "• \($0.result)" }.joined(separator: "\n")
+        alert.runModal()
+    }
+
     @objc func importFromTerminal(_ sender: Any?) {
         let candidates: [ImportCandidate]
         do { candidates = try TerminalAppImport.scan() } catch {

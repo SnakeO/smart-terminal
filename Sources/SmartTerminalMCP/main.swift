@@ -1,7 +1,9 @@
 import Darwin
 import Foundation
 
-// smart-terminal-mcp: Smart Terminal's MCP server for the Claude Code session in a tab.
+// smart-terminal-mcp: Smart Terminal's MCP server for the coding-agent session in a tab.
+// One shared server for every agent (Claude Code, Codex, oh-my-pi, Antigravity); the
+// gate it talks to is agent-agnostic. Registration per agent, e.g. Claude:
 //
 //   claude mcp add -s user smart-terminal -- /Applications/SmartTerminal.app/Contents/MacOS/smart-terminal-mcp
 //
@@ -148,7 +150,7 @@ func handle(_ msg: [String: Any]) async {
             "capabilities": ["tools": [:]],
             "serverInfo": ["name": "smart-terminal", "version": version],
             "instructions": inside
-                ? "This Claude Code session runs in a Smart Terminal tab. When the person has to run a command themselves (a login, a 2FA or password prompt, sudo, publishing), call propose_command instead of asking them to type `! <command>`: it types the command into a new tab beside this one and waits for them to press Return."
+                ? "This coding-agent session runs in a Smart Terminal tab. When the person has to run a command themselves (a login, a 2FA or password prompt, sudo, publishing), call propose_command instead of asking them to run it: it types the command into a new tab beside this one and waits for them to press Return."
                 : "Not running in a Smart Terminal tab: no tools.",
         ])
     case "ping":
