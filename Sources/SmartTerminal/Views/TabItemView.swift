@@ -114,7 +114,7 @@ struct TabItemView: View {
         guard model.agents[tab.id] != nil,
               let program = model.titleBars[tab.id]?.programTitle,
               let glyph = program.trimmingCharacters(in: .whitespaces).first,
-              ClaudeTitle.parse(program) != nil else { return Text("") }
+              AgentProviderCatalog.parseAnyTitle(program) != nil else { return Text("") }
         return Text("\(String(glyph)) ").foregroundColor(ClaudeGlyph.claudeOrange)
     }
 
@@ -123,7 +123,7 @@ struct TabItemView: View {
             // The ◐/✳ prefix in the title shows working/idle; the icon only marks what needs you.
             if agent.status == .waiting || model.attention.contains(tab.id) {
                 ClaudeGlyph(status: agent.status, waiting: model.attention.contains(tab.id))
-            } else if model.titleBars[tab.id]?.programTitle.flatMap(ClaudeTitle.parse) == nil {
+            } else if model.titleBars[tab.id]?.programTitle.flatMap(AgentProviderCatalog.parseAnyTitle) == nil {
                 ClaudeGlyph(status: agent.status, waiting: false) // no title glyph yet (before first prompt)
             }
         } else if model.attention.contains(tab.id) {
