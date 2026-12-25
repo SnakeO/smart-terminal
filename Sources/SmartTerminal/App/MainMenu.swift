@@ -48,6 +48,7 @@ enum MainMenu {
             item("End Leftover Processes…", #selector(AppDelegate.endLeftoverProcesses(_:))),
             .separator(),
             item("Import Tabs from Terminal.app…", #selector(AppDelegate.importFromTerminal(_:))),
+            item("Set Up Agent Command Hand-Off…", #selector(AppDelegate.setupAgentHandoff(_:))),
             .separator(),
             item("Close Tab", #selector(AppDelegate.closeTab(_:)), "w"),
             item("Close Window", #selector(AppDelegate.closeWindow(_:)), "w", [.command, .shift]),
