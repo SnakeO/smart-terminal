@@ -78,10 +78,11 @@ struct TabItemView: View {
     private var tooltip: String {
         var lines = [tab.displayTitle]
         if let agent = model.agents[tab.id] {
+            let name = AgentProviderCatalog.provider(for: agent.providerID)?.displayName ?? "Agent"
             switch agent.status {
-            case .busy: lines.append("Claude Code · working")
-            case .waiting: lines.append("Claude Code · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? ""))
-            case .idle: lines.append("Claude Code · idle")
+            case .busy: lines.append("\(name) · working")
+            case .waiting: lines.append("\(name) · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? ""))
+            case .idle: lines.append("\(name) · idle")
             }
             if let t = agent.title, t != tab.displayTitle { lines.append(t) }
             if let p = agent.lastPrompt { lines.append("Last prompt: " + String(p.prefix(140))) }
@@ -271,17 +272,17 @@ struct ClaudeGlyph: View {
             }
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(Self.claudeOrange)
-            .help("Claude is working")
+            .help("Working")
         case .waiting:
             Image(systemName: "exclamationmark.bubble.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Self.claudeOrange)
-                .help("Claude needs your answer")
+                .help("Needs your answer")
         case .idle:
             Image(systemName: waiting ? "asterisk.circle.fill" : "asterisk")
                 .font(.system(size: waiting ? 11 : 10, weight: .bold))
                 .foregroundStyle(waiting ? Self.claudeOrange : Color.secondary)
-                .help(waiting ? "Claude finished and is waiting for you" : "Claude is idle")
+                .help(waiting ? "Finished — waiting for you" : "Idle")
         }
     }
 }
