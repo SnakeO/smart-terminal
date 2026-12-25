@@ -436,6 +436,9 @@ public struct AgentSnapshot: Equatable, Sendable {
 /// A Claude Code session that was running in a tab, persisted with the layout so
 /// it can be resumed after the app restarts.
 public struct AgentSessionRef: Codable, Hashable, Sendable {
+    /// Which agent this session belongs to. Persisted layouts from before multi-agent
+    /// support have no `providerID`; they decode as `.claude` (see `init(from:)`).
+    public var providerID: AgentProviderID
     public var sessionID: String
     public var title: String?
     /// argv of the original `claude` invocation, e.g. ["claude", "--dangerously-skip-permissions"].
@@ -444,8 +447,22 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
     /// which inside tmux needn't be the tab's.
     public var cwd: String?
 
-    public init(sessionID: String, title: String?, arguments: [String], cwd: String? = nil) {
+    public init(sessionID: String, title: String?, arguments: [String], cwd: String? = nil,
+                providerID: AgentProviderID = .claude) {
+        self.providerID = providerID
         self.sessionID = sessionID; self.title = title; self.arguments = arguments; self.cwd = cwd
+    }
+
+    enum CodingKeys: String, CodingKey { case providerID, sessionID, title, arguments, cwd }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Older layouts predate multi-agent support: no providerID means Claude.
+        providerID = try c.decodeIfPresent(AgentProviderID.self, forKey: .providerID) ?? .claude
+        sessionID = try c.decode(String.self, forKey: .sessionID)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        arguments = try c.decode([String].self, forKey: .arguments)
+        cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
     }
 
     /// Flags that pick a session or make the run non-interactive; dropped before
@@ -453,9 +470,13 @@ public struct AgentSessionRef: Codable, Hashable, Sendable {
     static let dropWithValue: Set<String> = ["--resume", "-r", "--session-id", "--from-pr"]
     static let dropAlone: Set<String> = ["--continue", "-c", "--fork-session"]
 
-    /// Shell command line that resumes this session with the original flags,
-    /// e.g. `claude --dangerously-skip-permissions --resume 9b4e…`.
-    public var resumeCommand: String {
+    /// Shell command line that resumes this session, dispatched to the session's
+    /// provider (Claude's is `claudeResumeCommand`; other providers override).
+    public var resumeCommand: String { AgentProviderCatalog.resumeCommand(for: self) }
+
+    /// Claude Code's resume line, with the original flags, e.g.
+    /// `claude --dangerously-skip-permissions --resume 9b4e…`.
+    public var claudeResumeCommand: String {
         var args = arguments.isEmpty ? ["claude"] : arguments
         let program = args.removeFirst()
         var kept: [String] = []

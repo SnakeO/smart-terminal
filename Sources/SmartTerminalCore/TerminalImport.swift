@@ -42,7 +42,7 @@ public struct ImportCandidate: Identifiable, Hashable, Sendable {
         case .shell:
             // Program-set titles (Claude's ✳/◐ titles, user@host:path) are not user names.
             guard let t = customTitle?.trimmingCharacters(in: .whitespaces), !t.isEmpty,
-                  ClaudeTitle.parse(t) == nil, !t.contains("@") else { return nil }
+                  AgentProviderCatalog.parseAnyTitle(t) == nil, !t.contains("@") else { return nil }
             return t
         }
     }
