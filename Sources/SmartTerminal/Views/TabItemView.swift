@@ -36,7 +36,7 @@ struct TabItemView: View {
             } else {
                 (claudePrefix + Text(tab.displayTitle))
                     .font(.system(size: 12, weight: isActive ? .medium : .regular))
-                    .foregroundStyle(isActive ? .primary : .secondary)
+                    .foregroundStyle(titleColor)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,6 +93,11 @@ struct TabItemView: View {
 
     private var hint: DropTarget? {
         model.activeDropHint?.windowID == windowID ? model.activeDropHint?.target : nil
+    }
+
+    /// On the active tab the fill is a solid, light color → dark on-color text for contrast.
+    private var titleColor: Color {
+        isActive ? (tab.effectiveColor(in: group)?.onColor ?? .primary) : .secondary
     }
 
     @ViewBuilder private var background: some View {

@@ -58,6 +58,9 @@ struct TabSidebarLayout<Detail: View>: View {
             .frame(minWidth: 360)
         }
         .navigationSplitViewStyle(.balanced)
+        // A window-local space for the sessions header's collapse test: a global frame
+        // moves with the window on screen, which wrongly kept the header indented.
+        .coordinateSpace(.named("splitRoot"))
         // Translucent profiles clear the window background; without this the session
         // column and the margin around the floating sidebar showed the desktop.
         .background(palette.map { AnyShapeStyle($0.list) } ?? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)))
@@ -506,7 +509,7 @@ private struct SessionList: View {
         // the two re-laid out the window until AppKit threw (0.15.4, 2026-11-10). Now
         // the column must clearly cross over (hysteresis), and the change waits for the
         // next turn of the run loop.
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { x in
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("splitRoot")).minX } action: { x in
             let collapsed = sidebarCollapsed ? x < 120 : x < 40
             guard collapsed != sidebarCollapsed else { return }
             DispatchQueue.main.async { sidebarCollapsed = collapsed }
@@ -571,6 +574,11 @@ private struct SessionRow: View {
     private var isRenaming: Bool { model.renamingTabID == tab.id }
     private var agent: AgentSnapshot? { model.agents[tab.id] }
     private var effectiveColor: GroupColor? { tab.effectiveColor(in: group) }
+    /// The active row's fill is a solid, light color, so its text switches to the color's
+    /// dark on-color for contrast; inactive rows keep the normal light text.
+    private var contentColor: Color { isActive ? (effectiveColor?.onColor ?? .primary) : .primary }
+    private var secondaryStyle: AnyShapeStyle { isActive ? AnyShapeStyle(contentColor.opacity(0.72)) : AnyShapeStyle(.secondary) }
+    private var tertiaryStyle: AnyShapeStyle { isActive ? AnyShapeStyle(contentColor.opacity(0.55)) : AnyShapeStyle(.tertiary) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -582,22 +590,22 @@ private struct SessionRow: View {
                     indicator
                     titleView
                     Spacer(minLength: 4)
-                    if let tmux = tmuxPill { TmuxPill(label: tmux.label, help: tmux.help, onAccent: false) }
+                    if let tmux = tmuxPill { TmuxPill(label: tmux.label, help: tmux.help, onAccent: isActive) }
                     closeButton.opacity(hovering || isActive ? 1 : 0)
                 }
                 // Always a second line, so every row is at least as tall (and as easy to hit).
                 if let git = model.git.status(for: Self.folder(of: tab, model: model)) {
-                    GitLine(status: git, folder: folderLabel, onAccent: false)
+                    GitLine(status: git, folder: folderLabel, onAccent: isActive)
                 } else {
                     Text(detail ?? " ")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(secondaryStyle)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 if let prompt = agent?.lastPrompt {
                     Text(prompt)
                         .font(.callout)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(tertiaryStyle)
                         .lineLimit(2)
                 }
             }
@@ -607,7 +615,7 @@ private struct SessionRow: View {
         .background {
             TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering, cornerRadius: 8)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(contentColor)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
         .onChange(of: model.currentDrag) { _, _ in hovering = false }
