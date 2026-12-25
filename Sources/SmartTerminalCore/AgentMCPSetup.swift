@@ -13,7 +13,7 @@ public enum AgentMCPSetup {
     public static let serverName = "smart-terminal"
 
     /// The per-tab env the agent must forward to the MCP child so it reaches the right tab.
-    public static let forwardedEnv = ["SMART_TERMINAL_GATE", "SMART_TERMINAL_TAB"]
+    public static let forwardedEnv = ["SMART_TERMINAL_GATE", "SMART_TERMINAL_TAB", "SMART_TERMINAL_ROOM_TOKEN"]
 
     /// How to apply registration for a provider.
     public enum Method: Equatable, Sendable {

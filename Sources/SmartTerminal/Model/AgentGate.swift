@@ -113,9 +113,67 @@ final class AgentGate {
             }
             let wait = min(max(Self.query(req.path)["wait"].flatMap(Double.init) ?? 0, 0), 1800)
             model.proposals.wait(p[2], seconds: wait) { respond(HTTPResponse.json(200, ["id": p[2]].merging($0.json) { a, _ in a })) }
+        case ("POST", ["v1", "rooms", "peers"]):
+            let body = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any] ?? [:]
+            guard let tab = roomCaller(body, req), let model else {
+                respond(HTTPResponse.json(403, ["code": "room_forbidden", "error": "This tab can't be identified for Rooms."])); return
+            }
+            guard let r = model.roomPeers(of: tab) else {
+                respond(HTTPResponse.json(403, ["code": "room_unavailable", "error": RoomError.unavailable.message])); return
+            }
+            respond(HTTPResponse.json(200, [
+                "room": ["id": r.group.id.uuidString, "name": r.group.name],
+                "self": tab.uuidString,
+                "peers": r.peers.map { p -> [String: Any] in
+                    var d: [String: Any] = ["tab": p.tabID.uuidString, "title": p.title]
+                    if let pr = p.provider { d["provider"] = pr }
+                    return d
+                },
+            ]))
+        case ("POST", ["v1", "rooms", "send"]):
+            let body = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any] ?? [:]
+            guard let tab = roomCaller(body, req), let model else {
+                respond(HTTPResponse.json(403, ["code": "room_forbidden", "error": "This tab can't be identified for Rooms."])); return
+            }
+            if let toRaw = body["to"] as? String, UUID(uuidString: toRaw) == nil {
+                respond(HTTPResponse.json(404, ["code": "peer_unavailable", "error": RoomError.peerUnavailable.message])); return
+            }
+            let to = (body["to"] as? String).flatMap { UUID(uuidString: $0) }
+            switch model.roomSend(from: tab, to: to, text: body["message"] as? String ?? "") {
+            case .success(let id): respond(HTTPResponse.json(200, ["id": id.uuidString, "status": "accepted"]))
+            case .failure(let e): respond(HTTPResponse.json(e.httpStatus, ["code": e.code, "error": e.message]))
+            }
+        case ("POST", ["v1", "rooms", "read"]):
+            let body = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any] ?? [:]
+            guard let tab = roomCaller(body, req), let model else {
+                respond(HTTPResponse.json(403, ["code": "room_forbidden", "error": "This tab can't be identified for Rooms."])); return
+            }
+            let wait = min(max((body["wait"] as? Double) ?? 0, 0), RoomLimits.maxWaitSeconds)
+            if let e = model.roomRead(for: tab, wait: wait, reply: { result in
+                respond(HTTPResponse.json(200, ["messages": result.messages.map(Self.roomMessageJSON),
+                                                "hasMore": result.hasMore, "timedOut": result.timedOut]))
+            }) {
+                respond(HTTPResponse.json(e.httpStatus, ["code": e.code, "error": e.message]))
+            }
         default:
             respond(HTTPResponse.json(404, ["error": "no such endpoint"]))
         }
+    }
+
+    /// Resolves and authorizes a Rooms caller: an exact, open tab whose per-session room token
+    /// (ShellIntegration.roomTokens) matches the header. No foreground fallback — an agent can
+    /// only ever act as its own tab. Returns nil if the tab is unknown or the token is wrong.
+    private func roomCaller(_ body: [String: Any], _ req: HTTPRequest) -> UUID? {
+        guard let model, let s = body["tab"] as? String, let tabID = UUID(uuidString: s),
+              model.windowID(containingTab: tabID) != nil,
+              let token = req.headers["x-smart-terminal-room-token"], !token.isEmpty,
+              ShellIntegration.roomTokens[tabID] == token else { return nil }
+        return tabID
+    }
+
+    private static func roomMessageJSON(_ m: RoomMessage) -> [String: Any] {
+        ["id": m.id.uuidString, "from": m.senderTabID.uuidString, "senderTitle": m.senderTitle,
+         "message": m.text, "sentAt": ISO8601DateFormatter().string(from: m.sentAt)]
     }
 
     private static func query(_ path: String) -> [String: String] {

@@ -61,6 +61,9 @@ final class AppModel {
     /// Tabs holding a command Claude proposed, until it runs (see ProposedCommands.swift).
     var proposedCommands: [UUID: ProposedCommand] = [:]
     @ObservationIgnored let proposals = ProposalBook()
+    /// Rooms: inter-agent messages for talk-enabled groups (see AgentRooms.swift). Kept out
+    /// of observation so a peer message never redraws the tab strip, sidebar or terminal.
+    @ObservationIgnored let rooms = RoomBook()
 
     /// Per-window sidebar state; windows never toggled follow the last toggle anywhere.
     private var sidebarOpen: [UUID: Bool] = [:]
@@ -142,6 +145,7 @@ final class AppModel {
         let shown = Dictionary(layout.windows.map { ($0.id, $0.activeTabID) }, uniquingKeysWith: { a, _ in a })
         change(&layout)
         noteGroups()
+        reconcileRooms() // revoke room access for tabs/groups that just lost it
         for w in layout.windows where w.activeTabID != shown[w.id] ?? nil {
             if let t = w.activeTabID { tabHistory[w.id, default: TabHistory()].visit(t) }
         }

@@ -44,8 +44,9 @@ public enum HTTPResponse {
     }
 
     public static func make(_ status: Int, contentType: String = "text/plain", body: Data = Data()) -> Data {
-        let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found",
-                      405: "Method Not Allowed", 409: "Conflict", 503: "Service Unavailable"][status] ?? "Error"
+        let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+                      404: "Not Found", 405: "Method Not Allowed", 409: "Conflict",
+                      413: "Payload Too Large", 429: "Too Many Requests", 503: "Service Unavailable"][status] ?? "Error"
         var head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\n"
         head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         return Data(head.utf8) + body

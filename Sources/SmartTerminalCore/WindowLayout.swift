@@ -310,7 +310,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     /// The group is one known under another id; joins it when that one is here too.
     public mutating func renameGroup(_ id: UUID, to new: UUID) {
         guard id != new, let g = groups[id] else { return }
-        if groups[new] == nil { groups[new] = TabGroup(id: new, name: g.name, color: g.color, isCollapsed: g.isCollapsed) }
+        if groups[new] == nil { groups[new] = TabGroup(id: new, name: g.name, color: g.color, isCollapsed: g.isCollapsed, agentsCanTalk: g.agentsCanTalk) }
         for i in tabs.indices where tabs[i].groupID == id { tabs[i].groupID = new }
         normalize()
     }

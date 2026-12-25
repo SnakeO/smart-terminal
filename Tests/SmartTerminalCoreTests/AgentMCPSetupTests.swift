@@ -32,6 +32,7 @@ import Testing
         let env = entry?["env"] as? [String: String]
         #expect(env?["SMART_TERMINAL_GATE"] == "${SMART_TERMINAL_GATE}")
         #expect(env?["SMART_TERMINAL_TAB"] == "${SMART_TERMINAL_TAB}")
+        #expect(env?["SMART_TERMINAL_ROOM_TOKEN"] == "${SMART_TERMINAL_ROOM_TOKEN}")
     }
 
     @Test func mergePreservesOtherServers() throws {
@@ -53,7 +54,7 @@ import Testing
     @Test func codexBlockAndEnsure() {
         let block = AgentMCPSetup.codexConfigBlock(mcpBinaryPath: mcp)
         #expect(block.contains("[mcp_servers.smart-terminal]"))
-        #expect(block.contains("env_vars = [\"SMART_TERMINAL_GATE\", \"SMART_TERMINAL_TAB\", \"TMUX\"]"))
+        #expect(block.contains("env_vars = [\"SMART_TERMINAL_GATE\", \"SMART_TERMINAL_TAB\", \"SMART_TERMINAL_ROOM_TOKEN\", \"TMUX\"]"))
         #expect(block.contains(mcp))
 
         let existing = "[mcp_servers.other]\ncommand = \"y\"\n"

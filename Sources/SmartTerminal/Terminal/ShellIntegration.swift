@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Security
 import SmartTerminalCore
 
 /// zsh startup files that load yours unchanged and add one hook: a tab opened for a
@@ -24,12 +25,27 @@ enum ShellIntegration {
     /// command went (`SMART_TERMINAL_PROPOSAL`, see .zshenv). Main thread only.
     nonisolated(unsafe) static var proposals: [UUID: String] = [:]
 
+    /// A per-tab secret, kept only in memory, so an agent can prove to the gate which tab it
+    /// runs in for Rooms — it only ever sees its own tab's token, so it can't claim another
+    /// tab's room. The gate validates against this (see AgentGate). Main thread only.
+    nonisolated(unsafe) static var roomTokens: [UUID: String] = [:]
+
+    static func roomToken(for tabID: UUID) -> String {
+        if let t = roomTokens[tabID] { return t }
+        var bytes = [UInt8](repeating: 0, count: 24)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let t = bytes.map { String(format: "%02x", $0) }.joined()
+        roomTokens[tabID] = t
+        return t
+    }
+
     /// Environment for a tab's shell. Only zsh gets the integration; every shell learns its tab.
     static func environment(shell: String, tabID: UUID, inherited: [String: String]) -> [String: String] {
         // Any shell: which tab it's in, and where agent tools reach the app
         // (AgentGate; the file is readable by you alone and holds the token).
         var common = ["SMART_TERMINAL_TAB": tabID.uuidString,
-                      "SMART_TERMINAL_GATE": AgentGate.infoFile.path]
+                      "SMART_TERMINAL_GATE": AgentGate.infoFile.path,
+                      "SMART_TERMINAL_ROOM_TOKEN": roomToken(for: tabID)]
         if let id = proposals[tabID] { common["SMART_TERMINAL_PROPOSAL"] = id }
         guard (shell as NSString).lastPathComponent == "zsh" else { return common }
         var env = common.merging(["ZDOTDIR": zshDir.path,

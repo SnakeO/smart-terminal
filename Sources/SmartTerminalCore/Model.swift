@@ -12,12 +12,32 @@ public struct TabGroup: Identifiable, Codable, Hashable, Sendable {
     public var name: String
     public var color: GroupColor
     public var isCollapsed: Bool
+    /// Room feature: when true, the agents in this group's tabs may message each other
+    /// (see RoomMessageStore). Off by default. Kept local to this Mac — not synced in
+    /// GroupSnapshot — so enabling agent chat on one device never enables it on another.
+    public var agentsCanTalk: Bool
 
-    public init(id: UUID = UUID(), name: String = "", color: GroupColor, isCollapsed: Bool = false) {
+    public init(id: UUID = UUID(), name: String = "", color: GroupColor, isCollapsed: Bool = false,
+                agentsCanTalk: Bool = false) {
         self.id = id
         self.name = name
         self.color = color
         self.isCollapsed = isCollapsed
+        self.agentsCanTalk = agentsCanTalk
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, color, isCollapsed, agentsCanTalk }
+
+    // Custom decode so a layout.json written before agentsCanTalk existed still loads
+    // (a synthesized Decodable would throw on the missing key, and LayoutStore would move
+    // the whole layout aside as .corrupt). Encoding stays synthesized.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        color = try c.decode(GroupColor.self, forKey: .color)
+        isCollapsed = try c.decode(Bool.self, forKey: .isCollapsed)
+        agentsCanTalk = try c.decodeIfPresent(Bool.self, forKey: .agentsCanTalk) ?? false
     }
 }
 

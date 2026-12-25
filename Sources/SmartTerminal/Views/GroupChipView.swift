@@ -200,6 +200,13 @@ struct GroupContextMenu: View {
                 Button(c.displayName) { model.updateGroup(group.id) { $0.color = c } }
             }
         }
+        if hasTabs {
+            Divider()
+            // Rooms: let the agents in this group's tabs message each other (see AgentRooms).
+            Toggle("Agents can talk freely", isOn: Binding(
+                get: { model.window(windowID)?.group(group.id)?.agentsCanTalk ?? false },
+                set: { on in model.updateGroup(group.id) { $0.agentsCanTalk = on } }))
+        }
         Divider()
         Button("Ungroup") { model.ungroup(group.id) }
         if hasTabs {
