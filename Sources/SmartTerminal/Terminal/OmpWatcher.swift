@@ -41,9 +41,9 @@ final class OmpWatcher {
             scanSessionIfDue(file)
         }
 
+        // The title is the tab's auto title (flows via agent.title -> autoTitle); never push it as
+        // a rename, which would clobber a name the user gave the tab.
         let title = cached.title ?? parsed?.title
-        if let t = title, t != lastTitle { lastTitle = t; onRename?(t) }
-
         var snap = AgentSnapshot(status: parsed?.status ?? .idle, title: title, lastPrompt: cached.lastPrompt,
                                  sessionID: sessionFile.flatMap(Self.sessionID(fromFile:)))
         snap.providerID = .omp
