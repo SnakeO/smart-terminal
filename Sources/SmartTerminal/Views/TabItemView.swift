@@ -269,6 +269,28 @@ struct ClaudeGlyph: View {
     static let claudeOrange = Color(red: 0.85, green: 0.47, blue: 0.34)
 
     var body: some View {
+        let theme = StatusThemeStore.shared.theme
+        if theme.usesNativeGlyph {
+            nativeGlyph
+        } else {
+            themedGlyph(theme)
+        }
+    }
+
+    /// A chosen raster theme's icon for the current state (the looping clip for "working"),
+    /// falling back to the native glyph if an asset is missing.
+    @ViewBuilder private func themedGlyph(_ theme: StatusIconTheme) -> some View {
+        let state = StatusIconState.from(status: status, waiting: waiting)
+        if state == .working, let anim = StatusThemeStore.shared.image(theme, .working, animated: true) {
+            AnimatedImageView(image: anim).frame(width: 16, height: 16).help(state.help)
+        } else if let img = StatusThemeStore.shared.image(theme, state) {
+            Image(nsImage: img).resizable().interpolation(.high).frame(width: 16, height: 16).help(state.help)
+        } else {
+            nativeGlyph
+        }
+    }
+
+    @ViewBuilder private var nativeGlyph: some View {
         switch status {
         case .busy:
             TimelineView(.animation(minimumInterval: 1 / 12)) { ctx in

@@ -8,11 +8,25 @@ struct SettingsView: View {
     @Bindable var model: AppModel
     /// Read once when shown; Terminal's profiles rarely change while this window is open.
     @State private var profiles: [TerminalProfile] = []
+    @State private var themeStore = StatusThemeStore.shared
 
     var body: some View {
         let _ = model.profileRevision // keep the selected card in sync after a pick
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                Text("Status icons")
+                    .font(.caption.weight(.semibold)).textCase(.uppercase)
+                    .foregroundStyle(.secondary).padding(.leading, 2)
+                Text("The little indicator on each tab, across its states (working · idle · needs you · done). Pick a themed set — working animates.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 196), spacing: 12)], spacing: 12) {
+                    ForEach(StatusIconTheme.allCases, id: \.self) { theme in
+                        ThemeCard(theme: theme, selected: themeStore.theme == theme) { themeStore.theme = theme }
+                    }
+                }
+
+                Divider().padding(.vertical, 6)
+
                 Text("Profile")
                     .font(.caption.weight(.semibold)).textCase(.uppercase)
                     .foregroundStyle(.secondary).padding(.leading, 2)
@@ -112,5 +126,82 @@ private struct ProfileCard: View {
     private var accent: Color {
         if let ansi = profile.ansi, ansi.count > 2 { return Color(nsColor: ansi[2]) }
         return Color(nsColor: profile.text)
+    }
+}
+
+/// One status-icon theme shown as its four states on a dark strip, selectable.
+private struct ThemeCard: View {
+    let theme: StatusIconTheme
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    ForEach(StatusIconState.allCases, id: \.self) { state in
+                        ThemeStatePreview(theme: theme, state: state)
+                    }
+                }
+                .frame(maxWidth: .infinity).frame(height: 48)
+                .background(Color(red: 0.07, green: 0.08, blue: 0.10))
+
+                HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(theme.displayName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Text(theme.blurb).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint).font(.system(size: 12)) }
+                }
+                .padding(.horizontal, 9).padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.22),
+                                  lineWidth: selected ? 2 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Status icon theme \(theme.displayName)")
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// One state of one theme at a legible preview size: the raster asset for a themed set, or
+/// the native drawn glyph for Claude Star — independent of the live selection, so each card
+/// previews its own theme.
+private struct ThemeStatePreview: View {
+    let theme: StatusIconTheme
+    let state: StatusIconState
+    private let orange = Color(red: 0.85, green: 0.47, blue: 0.34)
+
+    var body: some View {
+        Group {
+            if theme.usesNativeGlyph {
+                nativeStar
+            } else if let img = StatusThemeStore.shared.image(theme, state) {
+                Image(nsImage: img).resizable().interpolation(.high).frame(width: 18, height: 18)
+            } else {
+                Color.clear.frame(width: 18, height: 18)
+            }
+        }
+        .help(state.help)
+    }
+
+    @ViewBuilder private var nativeStar: some View {
+        switch state {
+        case .working:
+            Image(systemName: "asterisk").font(.system(size: 13, weight: .bold)).foregroundStyle(orange).frame(width: 18, height: 18)
+        case .idle:
+            Image(systemName: "asterisk").font(.system(size: 13, weight: .bold)).foregroundStyle(.secondary).frame(width: 18, height: 18)
+        case .needsYou:
+            Image(systemName: "exclamationmark.bubble.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(orange).frame(width: 18, height: 18)
+        case .done:
+            Image(systemName: "asterisk.circle.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(orange).frame(width: 18, height: 18)
+        }
     }
 }
