@@ -6,6 +6,7 @@ import SmartTerminalCore
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, WindowManaging {
     let model = AppModel()
     private var controllers: [UUID: WindowController] = [:]
+    private var settingsWindow: NSWindow?
     private(set) var isTerminating = false
     #if DEBUG
     private var debug: DebugChannel?
@@ -151,6 +152,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func toggleResumeOnOpen(_ sender: Any?) { AppModel.resumesOnOpen.toggle() }
 
     static let repoURL = URL(string: "https://github.com/pluginslab/smart-terminal")!
+
+    @objc func showSettings(_ sender: Any?) {
+        if settingsWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
+                                  styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            window.title = "Smart Terminal Settings"
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: SettingsView(model: model))
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     @objc func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary ?? [:]

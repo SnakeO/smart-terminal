@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- Settings (⌘,): pick the terminal theme from a visual list of your macOS Terminal profiles (read live from Terminal, shown as previews). Picking one applies it to every open terminal at once; edit or add profiles in Terminal ▸ Settings ▸ Profiles.
 - ⌥+Delete in a terminal tab now deletes the previous word (sends readline's meta-backspace), like Terminal.app and iTerm — regardless of the Option-as-Meta setting.
 - Right-click a tab → **Color** to give it its own color (nine colors, or Default to inherit its group). Shows in both the sidebar and the tab strip; survives restart.
 - The active tab is now brighter and glows in its own color; other tabs stay dull with no glow (replaces the fixed orange active highlight). Sidebar rows are spaced a little apart as cards, so the old row hairlines are gone.

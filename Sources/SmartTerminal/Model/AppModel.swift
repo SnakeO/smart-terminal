@@ -56,6 +56,9 @@ final class AppModel {
     private(set) var titleBars: [UUID: TitleBarInfo] = [:]
     /// Claude Code sessions running in tabs.
     private(set) var agents: [UUID: AgentSnapshot] = [:]
+    /// Bumped whenever the terminal profile changes, so SwiftUI chrome that derives its colors
+    /// from the profile (sidebar tint, margins, blur) re-renders.
+    private(set) var profileRevision = 0
     /// Per window: the tabs it showed, for Back and Forward.
     private(set) var tabHistory: [UUID: TabHistory] = [:]
     /// Tabs holding a command Claude proposed, until it runs (see ProposedCommands.swift).
@@ -149,6 +152,24 @@ final class AppModel {
     }
 
     var supportDirectory: URL { store.url.deletingLastPathComponent() }
+
+    // MARK: - Terminal profile (read from Terminal.app)
+
+    /// Every profile Terminal.app defines, for the picker in Settings.
+    var availableProfiles: [TerminalProfile] { TerminalAppImporter.allProfiles() }
+    /// The active profile's name, and Terminal's default (shown as "Default").
+    var activeProfileName: String { sessions.profile.name }
+    var terminalDefaultProfileName: String? { TerminalAppImporter.defaultName }
+
+    /// Pick a Terminal.app profile by name (nil = follow Terminal's default): persist it, apply
+    /// it to every open terminal, and refresh the chrome. Profiles are read-only here — edits
+    /// happen in Terminal → Settings → Profiles.
+    func selectTerminalProfile(_ name: String?) {
+        TerminalProfile.selectedName = name
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        sessions.setProfile(TerminalProfile.load(dark: dark))
+        profileRevision += 1
+    }
 
     /// Takes what just changed in the tabs into the shared groups.
     private func noteGroups() {
