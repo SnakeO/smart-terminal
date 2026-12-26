@@ -34,6 +34,9 @@ struct TabSidebarLayout<Detail: View>: View {
     let model: AppModel
     @ViewBuilder let detail: () -> Detail
     @State private var category: TabCategory = .all
+    /// Whether the groups column is showing. The sessions header only needs to indent to clear
+    /// the traffic lights when it's hidden (the sessions column then sits at the window's left).
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// The tab last shown in each category, so going back to one shows it again.
     @State private var lastTab: [TabCategory: UUID] = [:]
     @Environment(\.colorScheme) private var colorScheme
@@ -42,11 +45,12 @@ struct TabSidebarLayout<Detail: View>: View {
 
     var body: some View {
         let window = model.window(windowID)
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             CategoryList(windowID: windowID, model: model, selection: $category)
                 .navigationSplitViewColumnWidth(min: 140, ideal: 170, max: 260)
         } content: {
-            SessionList(windowID: windowID, model: model, category: resolved(category))
+            SessionList(windowID: windowID, model: model, category: resolved(category),
+                        sidebarCollapsed: columnVisibility != .all)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 440)
         } detail: {
             // The terminal wins over the lists when the window is narrow.
@@ -58,9 +62,6 @@ struct TabSidebarLayout<Detail: View>: View {
             .frame(minWidth: 360)
         }
         .navigationSplitViewStyle(.balanced)
-        // A window-local space for the sessions header's collapse test: a global frame
-        // moves with the window on screen, which wrongly kept the header indented.
-        .coordinateSpace(.named("splitRoot"))
         // Translucent profiles clear the window background; without this the session
         // column and the margin around the floating sidebar showed the desktop.
         .background(palette.map { AnyShapeStyle($0.list) } ?? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)))
@@ -460,10 +461,10 @@ private struct SessionList: View {
     let windowID: UUID
     let model: AppModel
     let category: TabCategory
-    /// The column starts at the window's left edge: the groups column is collapsed and
-    /// the traffic lights and sidebar toggle sit over this header. Read from where the
-    /// column is, not from a visibility binding, which the toolbar's toggle doesn't update.
-    @State private var sidebarCollapsed = false
+    /// True when the groups column is hidden and this column sits at the window's left edge,
+    /// under the traffic lights and sidebar toggle — then the header indents to clear them.
+    /// Driven by the split view's columnVisibility binding in the parent.
+    let sidebarCollapsed: Bool
     @Environment(\.panelPalette) private var palette
 
     var body: some View {
@@ -503,17 +504,6 @@ private struct SessionList: View {
         .background { if let palette { palette.list.ignoresSafeArea() } }
         // Up under the transparent title bar, so the header sits level with the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
-        // Room for the traffic lights when the groups column is collapsed. Two guards
-        // against a loop: the padding this adds can move the column, which flipped the
-        // test back, and the state was set inside the layout pass itself; at some widths
-        // the two re-laid out the window until AppKit threw (0.15.4, 2026-11-10). Now
-        // the column must clearly cross over (hysteresis), and the change waits for the
-        // next turn of the run loop.
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("splitRoot")).minX } action: { x in
-            let collapsed = sidebarCollapsed ? x < 120 : x < 40
-            guard collapsed != sidebarCollapsed else { return }
-            DispatchQueue.main.async { sidebarCollapsed = collapsed }
-        }
     }
 
     /// Mail's list header: big title, a count below it, and grouped glass buttons.
