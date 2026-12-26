@@ -1,10 +1,58 @@
 import Foundation
 
 /// The nine Chrome tab-group colors.
-public enum GroupColor: String, Codable, CaseIterable, Sendable {
-    case grey, blue, red, yellow, green, pink, purple, cyan, orange
+/// A tab or group color, stored as a slot (1–12) into the active color set, or one of four
+/// user "custom" slots whose hex the app keeps. The old nine named colors decode onto slots.
+public enum GroupColor: String, Codable, CaseIterable, Hashable, Sendable {
+    case slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, slot9, slot10, slot11, slot12
+    case custom1, custom2, custom3, custom4
 
-    public var displayName: String { rawValue.capitalized }
+    /// 1-based index into the active set's twelve colors, or nil for a custom color.
+    public var slotIndex: Int? {
+        switch self {
+        case .slot1: return 1;  case .slot2: return 2;  case .slot3: return 3;  case .slot4: return 4
+        case .slot5: return 5;  case .slot6: return 6;  case .slot7: return 7;  case .slot8: return 8
+        case .slot9: return 9;  case .slot10: return 10; case .slot11: return 11; case .slot12: return 12
+        case .custom1, .custom2, .custom3, .custom4: return nil
+        }
+    }
+    public var isCustom: Bool { slotIndex == nil }
+
+    /// The twelve base slots, in hue order; customs are offered by the store when defined.
+    public static let slots: [GroupColor] = [.slot1, .slot2, .slot3, .slot4, .slot5, .slot6,
+                                             .slot7, .slot8, .slot9, .slot10, .slot11, .slot12]
+    public static let customs: [GroupColor] = [.custom1, .custom2, .custom3, .custom4]
+    public static func slot(_ n: Int) -> GroupColor { slots[max(1, min(12, n)) - 1] }
+
+    /// A set-independent hue name for the slot, used to name an unnamed group.
+    public var displayName: String {
+        switch self {
+        case .slot1: return "Red";    case .slot2: return "Orange";  case .slot3: return "Yellow"
+        case .slot4: return "Lime";   case .slot5: return "Green";   case .slot6: return "Teal"
+        case .slot7: return "Cyan";   case .slot8: return "Blue";    case .slot9: return "Indigo"
+        case .slot10: return "Violet"; case .slot11: return "Magenta"; case .slot12: return "Pink"
+        case .custom1: return "Custom 1"; case .custom2: return "Custom 2"
+        case .custom3: return "Custom 3"; case .custom4: return "Custom 4"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self = GroupColor(storage: try decoder.singleValueContainer().decode(String.self))
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer(); try c.encode(rawValue)
+    }
+
+    /// Read a stored raw value, mapping the old nine color names onto slots.
+    public init(storage raw: String) {
+        if let c = GroupColor(rawValue: raw) { self = c; return }
+        switch raw {
+        case "red": self = .slot1;    case "orange": self = .slot2; case "yellow": self = .slot3
+        case "green": self = .slot5;  case "grey", "gray": self = .slot6; case "cyan": self = .slot7
+        case "blue": self = .slot8;   case "purple": self = .slot10; case "pink": self = .slot12
+        default: self = .slot8
+        }
+    }
 }
 
 public struct TabGroup: Identifiable, Codable, Hashable, Sendable {

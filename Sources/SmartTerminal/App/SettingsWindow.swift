@@ -9,6 +9,7 @@ struct SettingsView: View {
     /// Read once when shown; Terminal's profiles rarely change while this window is open.
     @State private var profiles: [TerminalProfile] = []
     @State private var themeStore = StatusThemeStore.shared
+    @State private var colorStore = ColorSetStore.shared
 
     var body: some View {
         let _ = model.profileRevision // keep the selected card in sync after a pick
@@ -24,6 +25,31 @@ struct SettingsView: View {
                         ThemeCard(theme: theme, selected: themeStore.theme == theme) { themeStore.theme = theme }
                     }
                 }
+
+                Divider().padding(.vertical, 6)
+
+                Text("Tab colors")
+                    .font(.caption.weight(.semibold)).textCase(.uppercase)
+                    .foregroundStyle(.secondary).padding(.leading, 2)
+                Text("Right-click a tab or group ▸ Color. A tab keeps its slot (1–12); a set defines what each slot looks like, so switching recolors every tab and group at once.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 196), spacing: 12)], spacing: 12) {
+                    ForEach(TabColorSet.allCases, id: \.self) { s in
+                        ColorSetCard(set: s, selected: colorStore.set == s) { colorStore.set = s }
+                    }
+                }
+                HStack(spacing: 9) {
+                    Text("Your colors").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    ForEach(GroupColor.customs, id: \.self) { c in
+                        ColorPicker("", selection: Binding(
+                            get: { colorStore.customColor(c) ?? Color(white: 0.55) },
+                            set: { colorStore.setCustom(c, to: $0) }
+                        ), supportsOpacity: false)
+                        .labelsHidden().help("Add your own color")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 2)
 
                 Divider().padding(.vertical, 6)
 
@@ -203,5 +229,43 @@ private struct ThemeStatePreview: View {
         case .done:
             Image(systemName: "asterisk.circle.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(orange).frame(width: 18, height: 18)
         }
+    }
+}
+
+/// One tab color set shown as its twelve colors on a strip, selectable.
+private struct ColorSetCard: View {
+    let set: TabColorSet
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(Array(set.colors.enumerated()), id: \.offset) { _, hex in
+                        Rectangle().fill(Color(nsColor: NSColor(hex: hex))).frame(height: 34).frame(maxWidth: .infinity)
+                    }
+                }
+                HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(set.displayName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Text(set.blurb).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 2)
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint).font(.system(size: 12)) }
+                }
+                .padding(.horizontal, 9).padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 2 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Color set \(set.displayName)")
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
