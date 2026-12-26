@@ -291,7 +291,8 @@ struct ClaudeGlyph: View {
         if state == .working, let anim = StatusThemeStore.shared.image(theme, .working, animated: true) {
             AnimatedImageView(image: anim).frame(width: 16, height: 16).help(state.help)
         } else if let img = StatusThemeStore.shared.image(theme, state) {
-            Image(nsImage: img).resizable().interpolation(.high).frame(width: 16, height: 16).help(state.help)
+            Image(nsImage: img).resizable().interpolation(.high).frame(width: 16, height: 16)
+                .attentionPulse(state == .needsYou || state == .done).help(state.help)
         } else {
             nativeGlyph
         }
@@ -311,12 +312,35 @@ struct ClaudeGlyph: View {
             Image(systemName: "exclamationmark.bubble.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
+                .attentionPulse(true)
                 .help("Needs your answer")
         case .idle:
             Image(systemName: waiting ? "asterisk.circle.fill" : "asterisk")
                 .font(.system(size: waiting ? 11 : 10, weight: .bold))
                 .foregroundStyle(waiting ? tint : Color.secondary)
+                .attentionPulse(waiting)
                 .help(waiting ? "Finished — waiting for you" : "Idle")
         }
+    }
+}
+
+/// A gentle breathing pulse for a status icon that is waiting on the person's attention.
+/// Honors Reduce Motion (then it just sits at full size and opacity).
+private struct AttentionPulse: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var up = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(reduceMotion ? 1 : (up ? 1.18 : 1.0))
+            .opacity(reduceMotion ? 1 : (up ? 0.7 : 1))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.65).repeatForever(autoreverses: true), value: up)
+            .onAppear { if !reduceMotion { up = true } }
+    }
+}
+
+extension View {
+    /// Pulse this status icon while `active` (an agent is waiting on you); otherwise leave it still.
+    @ViewBuilder func attentionPulse(_ active: Bool) -> some View {
+        if active { modifier(AttentionPulse()) } else { self }
     }
 }
