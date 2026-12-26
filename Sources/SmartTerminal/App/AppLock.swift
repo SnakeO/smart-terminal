@@ -1,6 +1,7 @@
 import AppKit
 import LocalAuthentication
 import Observation
+import SmartTerminalCore
 
 /// The app's lock: at launch and whenever the screen locks or the Mac sleeps, the
 /// windows show the lock instead of the terminals until you unlock. Shells, tmux
@@ -11,7 +12,9 @@ import Observation
 /// fresh random challenge with one of `~/.ssh/id_*_sk*` (the key asks for a touch
 /// unless it was made without), and `ssh-keygen -Y verify` checks the signature
 /// against the key's `.pub`. Any of those keys will do, the first one plugged in.
-/// Or Touch ID, with the login password as fallback.
+/// Or Touch ID, with the login password as fallback. The sensor only listens while
+/// the system's dialog is up, so without a security key the lock opens it on its own
+/// (LockPrompt): a finger on the sensor would otherwise do nothing.
 ///
 /// Only the installed app locks (its bundle id), so dev and test builds don't,
 /// unless SMART_TERMINAL_LOCK=1 (SMART_TERMINAL_LOCK_NOKEY=1 hides the keys, for tests). With no security key file and no Touch ID or
@@ -29,6 +32,7 @@ final class AppLock {
 
     let enabled: Bool
     let keys: [URL]
+    @ObservationIgnored private var prompt = LockPrompt()
 
     private init() {
         let installed = Bundle.main.bundleIdentifier == "com.pluginslab.smartterminal"
@@ -45,28 +49,57 @@ final class AppLock {
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main, using: lock)
         ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main, using: lock)
-        // Ask the key on its own only where a login would: at launch and once the
-        // Mac's screen is unlocked. Never right after a lock — a key that answers
-        // without a touch would undo the lock at once.
-        guard !keys.isEmpty else { return }
+        // Ask on its own only where a login would: at launch and once the Mac's
+        // screen is unlocked. Never right after a lock — a key that answers without
+        // a touch would undo the lock at once.
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"),
                                                             object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.askKeyIfLocked() }
+            MainActor.assumeIsolated { self?.askIfLocked() }
         }
-        DispatchQueue.main.async { [weak self] in self?.askKeyIfLocked() }
+        DispatchQueue.main.async { [weak self] in self?.askIfLocked() }
+        // Touch ID's dialog waits until the app is in front; a key is asked silently.
+        guard keys.isEmpty else { return }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.askBiometricsIfDue() }
+        }
     }
 
-    private func askKeyIfLocked() {
-        if locked { unlockWithSecurityKey() }
+    private func askIfLocked() {
+        guard locked else { return }
+        guard keys.isEmpty else { return unlockWithSecurityKey() }
+        prompt.arm()
+        askBiometricsIfDue()
+    }
+
+    private func askBiometricsIfDue() {
+        if prompt.shouldAsk(locked: locked, active: NSApp.isActive) { unlockWithBiometrics() }
+    }
+
+    /// The lock view appeared on screen. By now the app is reliably in front — which the
+    /// launch-time ask and the didBecomeActive notification can both miss on a cold launch
+    /// (the notification can fire before this observer is even registered), leaving the user
+    /// looking at the button. Asking here opens the Touch ID dialog on its own, as a login
+    /// would. Still routed through `prompt`, so cancelling the dialog (which reactivates the
+    /// app) can't loop it, and only the first window to appear asks.
+    func lockViewAppeared() {
+        guard locked, keys.isEmpty else { return }
+        askBiometricsIfDue()
     }
 
     func lock() {
         guard enabled else { return }
         locked = true
         message = nil
+        prompt.disarm()
     }
 
     var hasSecurityKey: Bool { !keys.isEmpty }
+
+    /// What Return does: the security key when there is one, else Touch ID.
+    func unlock() {
+        if hasSecurityKey { unlockWithSecurityKey() } else { unlockWithBiometrics() }
+    }
 
     /// `~/.ssh/id_*_sk*` with a `.pub` next to them: SSH keys that live on a FIDO key.
     /// The ones made without a touch come first: plugged in, they answer at once,
