@@ -19,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // smart-terminal-mcp finds it through SMART_TERMINAL_GATE.
         AgentGate.shared.model = model
         AgentGate.shared.start()
+        // Feed the Window Mirror iPad app our tabs and agents, if it's running.
+        WindowMirrorPlugin.shared.model = model
+        WindowMirrorPlugin.shared.start()
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
         #endif
@@ -78,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.saveNow()
         model.sessions.terminateAll()
         AgentGate.shared.stop()
+        WindowMirrorPlugin.shared.stop()
         return .terminateNow
     }
 
