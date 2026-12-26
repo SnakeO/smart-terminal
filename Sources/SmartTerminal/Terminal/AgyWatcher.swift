@@ -88,12 +88,19 @@ final class AgyWatcher {
     /// Reads the bound conversation by id, or binds by cwd (newest matching workspace).
     nonisolated static func read(dbPath: String, cwd: String?, convID: String?) -> (convID: String, row: AgyConversationRow)? {
         guard FileManager.default.fileExists(atPath: dbPath) else { return nil }
-        var db: OpaquePointer?
-        guard sqlite3_open_v2("file:\(dbPath)?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else {
-            if db != nil { sqlite3_close(db) }
+        // A plain read-only open reads the latest committed rows from the WAL; `immutable=1`
+        // ignores the WAL, which made agy status lag (show idle) until Antigravity checkpointed.
+        // Fall back to immutable if the read-only open can't lock the WAL index, so we still get
+        // something rather than nothing.
+        func openDB(_ uri: String) -> OpaquePointer? {
+            var handle: OpaquePointer?
+            if sqlite3_open_v2(uri, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK { return handle }
+            if handle != nil { sqlite3_close(handle) }
             return nil
         }
+        guard let db = openDB("file:\(dbPath)?mode=ro") ?? openDB("file:\(dbPath)?immutable=1") else { return nil }
         defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 50)
 
         if let convID, let row = queryByID(db, convID) { return (convID, row) }
         guard let cwd else { return nil }
