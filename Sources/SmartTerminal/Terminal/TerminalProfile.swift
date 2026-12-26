@@ -19,9 +19,16 @@ struct TerminalProfile {
 
     var isTranslucent: Bool { background.alphaComponent < 0.999 }
 
-    /// Terminal.app's default profile if readable, else a built-in dark/light theme.
+    /// The Terminal.app profile the user picked in Settings, or nil to follow Terminal's default.
+    static var selectedName: String? {
+        get { UserDefaults.standard.string(forKey: "terminalProfileName") }
+        set { UserDefaults.standard.setValue(newValue, forKey: "terminalProfileName") }
+    }
+
+    /// The chosen Terminal.app profile, else its default, else a built-in dark/light theme.
     static func load(dark: Bool) -> TerminalProfile {
-        TerminalAppImporter.defaultProfile() ?? builtIn(dark: dark)
+        if let name = selectedName, let p = TerminalAppImporter.profile(named: name) { return p }
+        return TerminalAppImporter.defaultProfile() ?? builtIn(dark: dark)
     }
 
     static func builtIn(dark: Bool) -> TerminalProfile {
@@ -60,10 +67,28 @@ private extension NSColor {
 
 /// Reads `com.apple.Terminal` preferences. Values are NSKeyedArchiver blobs.
 enum TerminalAppImporter {
+    private static var domain: CFString { "com.apple.Terminal" as CFString }
+
+    /// The name of Terminal.app's default profile.
+    static var defaultName: String? {
+        CFPreferencesCopyAppValue("Default Window Settings" as CFString, domain) as? String
+    }
+
     static func defaultProfile() -> TerminalProfile? {
-        let domain = "com.apple.Terminal" as CFString
-        guard let name = CFPreferencesCopyAppValue("Default Window Settings" as CFString, domain) as? String,
-              let all = CFPreferencesCopyAppValue("Window Settings" as CFString, domain) as? [String: Any],
+        defaultName.flatMap { profile(named: $0) }
+    }
+
+    /// Every profile defined in Terminal.app, by name (A–Z), as the user can pick in Settings.
+    static func allProfiles() -> [TerminalProfile] {
+        guard let all = CFPreferencesCopyAppValue("Window Settings" as CFString, domain) as? [String: Any] else { return [] }
+        return all.keys
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            .compactMap { profile(named: $0) }
+    }
+
+    /// One Terminal.app profile by name.
+    static func profile(named name: String) -> TerminalProfile? {
+        guard let all = CFPreferencesCopyAppValue("Window Settings" as CFString, domain) as? [String: Any],
               let p = all[name] as? [String: Any] else { return nil }
 
         func color(_ key: String) -> NSColor? {

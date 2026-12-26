@@ -1,0 +1,116 @@
+import AppKit
+import SwiftUI
+import SmartTerminalCore
+
+/// Smart Terminal's Settings window. For now it hosts the Appearance pane — a read-only picker
+/// of the macOS Terminal app's profiles, shown as live previews. Editing happens in Terminal.
+struct SettingsView: View {
+    @Bindable var model: AppModel
+    /// Read once when shown; Terminal's profiles rarely change while this window is open.
+    @State private var profiles: [TerminalProfile] = []
+
+    var body: some View {
+        let _ = model.profileRevision // keep the selected card in sync after a pick
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Profile")
+                    .font(.caption.weight(.semibold)).textCase(.uppercase)
+                    .foregroundStyle(.secondary).padding(.leading, 2)
+
+                if profiles.isEmpty {
+                    Text("No Terminal profiles found.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 148, maximum: 190), spacing: 12)], spacing: 12) {
+                        ForEach(profiles, id: \.name) { profile in
+                            ProfileCard(profile: profile, selected: profile.name == model.activeProfileName) {
+                                model.selectTerminalProfile(profile.name)
+                            }
+                        }
+                    }
+                }
+
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary).font(.caption)
+                    Text("Profiles — colors, font and cursor — come from the macOS Terminal app, read-only here. To add or edit one, open Terminal and choose Settings ▸ Profiles.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 2)
+
+                Button {
+                    SettingsView.openTerminal()
+                } label: {
+                    Label("Open Terminal", systemImage: "arrow.up.forward.app")
+                }
+                .controlSize(.regular)
+            }
+            .padding(20)
+        }
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 440, idealHeight: 520)
+        .onAppear { profiles = model.availableProfiles }
+    }
+
+    /// Bring Terminal.app to the front so the person can open Settings ▸ Profiles there.
+    static func openTerminal() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+/// One profile shown as a tiny terminal in its own colors, selectable.
+private struct ProfileCard: View {
+    let profile: TerminalProfile
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("~ % git status").foregroundStyle(Color(nsColor: profile.text))
+                    Text("On branch main").foregroundStyle(accent)
+                    Text("~ % ▮").foregroundStyle(Color(nsColor: profile.text))
+                    Spacer(minLength: 0)
+                    HStack(spacing: 2) { swatches }
+                }
+                .font(.system(size: 9, design: .monospaced))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(8)
+                .frame(height: 70)
+                .background(Color(nsColor: profile.background))
+
+                HStack(spacing: 4) {
+                    Text(profile.name).font(.system(size: 12)).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 2)
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint).font(.system(size: 12)) }
+                }
+                .padding(.horizontal, 9).padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.22),
+                                  lineWidth: selected ? 2 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Profile \(profile.name)")
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+
+    @ViewBuilder private var swatches: some View {
+        let colors = profile.ansi.map { Array($0.prefix(8)) } ?? []
+        ForEach(Array(colors.enumerated()), id: \.offset) { _, c in
+            RoundedRectangle(cornerRadius: 1).fill(Color(nsColor: c)).frame(width: 10, height: 5)
+        }
+    }
+
+    /// Green (ANSI 2) if the profile defines it, else the text color.
+    private var accent: Color {
+        if let ansi = profile.ansi, ansi.count > 2 { return Color(nsColor: ansi[2]) }
+        return Color(nsColor: profile.text)
+    }
+}

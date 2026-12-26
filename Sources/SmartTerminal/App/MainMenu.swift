@@ -28,6 +28,8 @@ enum MainMenu {
         _ = submenu(appName, [
             item("About \(appName)", #selector(AppDelegate.showAbout(_:))),
             .separator(),
+            item("Settings…", #selector(AppDelegate.showSettings(_:)), ","),
+            .separator(),
             item("Lock \(appName)", #selector(AppDelegate.lockApp(_:)), "l", [.shift, .command]),
             .separator(),
             item("Hide \(appName)", #selector(NSApplication.hide(_:)), "h", to: nil),

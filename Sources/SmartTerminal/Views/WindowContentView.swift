@@ -8,6 +8,7 @@ struct WindowContentView: View {
     @AppStorage(TabLayout.defaultsKey) private var tabLayout: TabLayout = .sidebar
 
     var body: some View {
+        let _ = model.profileRevision // re-render chrome (sidebar tint, margins, blur) on a profile change
         switch tabLayout {
         case .strip:
             VStack(spacing: 0) {

@@ -1,6 +1,7 @@
 # Changelog
 
 ## [Unreleased]
+- Settings (⌘,): pick the terminal theme from a visual list of your macOS Terminal profiles (read live from Terminal, shown as previews). Picking one applies it to every open terminal at once; edit or add profiles in Terminal ▸ Settings ▸ Profiles.
 - Rooms: the agents running in a tab group's tabs can now message each other. Tick **Agents can talk freely** in a group's context menu, and the agents in that group get `room_peers`, `room_send` and `room_read` tools (via smart-terminal-mcp) to coordinate. Messages are scoped to the group, delivered without a prompt, never typed into a terminal, and never persisted; off by default, and kept local to this Mac.
 - ⌥+Delete in a terminal tab now deletes the previous word, and ⌥+← / ⌥+→ jump by word (readline meta-backspace / meta-b / meta-f), like Terminal.app and iTerm — regardless of the Option-as-Meta setting.
 - Right-click a tab → **Color** to give it its own color (nine colors, or Default to inherit its group). Shows in both the sidebar and the tab strip; survives restart.

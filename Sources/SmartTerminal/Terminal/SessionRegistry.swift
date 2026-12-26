@@ -9,8 +9,14 @@ final class SessionRegistry {
     weak var model: AppModel?
     private var sessions: [UUID: TerminalSession] = [:]
 
-    /// Imported from Terminal.app's default profile when available.
-    let profile = TerminalProfile.load(dark: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+    /// Imported from the chosen (or default) Terminal.app profile when available.
+    private(set) var profile = TerminalProfile.load(dark: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+
+    /// Switches the live profile and re-applies it to every open terminal at once.
+    func setProfile(_ p: TerminalProfile) {
+        profile = p
+        for session in sessions.values { p.apply(to: session.view, fontSize: fontSizeOverride) }
+    }
 
     /// User zoom (⌘+/⌘-); nil means the profile's own size.
     private(set) var fontSizeOverride: CGFloat? = {
