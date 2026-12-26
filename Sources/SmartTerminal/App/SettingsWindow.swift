@@ -114,6 +114,11 @@ struct SettingsView: View {
                 Toggle("", isOn: Binding(get: { AppModel.resumesOnOpen }, set: { AppModel.resumesOnOpen = $0 }))
                     .labelsHidden().toggleStyle(.switch)
             }
+            Divider().padding(.leading, 12)
+            SettingsRow("Resume all on launch", "Bring every saved session up at startup, not just the ones you open") {
+                Toggle("", isOn: Binding(get: { AppModel.resumesAllOnLaunch }, set: { AppModel.resumesAllOnLaunch = $0 }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
         }
         SettingsGroup("Idle") {
             SettingsRow("Unload idle background sessions", "Free up idle tabs you haven't opened; they resume when shown") {
