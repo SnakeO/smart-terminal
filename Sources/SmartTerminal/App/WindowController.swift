@@ -26,7 +26,11 @@ final class TerminalWindow: NSWindow {
         }
         if isKey, let term = firstResponder as? SmartTerminalView,
            let seq = Self.optionWordKeys[event.keyCode] {
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+            // Drop capsLock and the flags the arrow keys always carry (function + numericPad),
+            // so ⌥+← / ⌥+→ compare as exactly ⌥ — without this they never matched and only
+            // ⌥+Delete worked. ⌥⇧+arrow still carries shift, so selection passes through.
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.capsLock, .function, .numericPad])
             if event.type == .keyDown, mods == .option { // exactly ⌥ (⌥⇧ selection passes through)
                 term.send(txt: seq) // repeats while held: key-down repeats
                 swallowedOptionKeys.insert(event.keyCode)
