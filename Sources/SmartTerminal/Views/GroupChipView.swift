@@ -116,8 +116,8 @@ struct GroupEditor: View {
                 .focused($focused)
                 .onSubmit { commit(); model.editingGroupID = nil }
                 .onChange(of: name) { _, _ in commit() }
-            HStack(spacing: 7) {
-                ForEach(GroupColor.allCases, id: \.self) { c in
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(18), spacing: 7), count: 6), spacing: 7) {
+                ForEach(ColorSetStore.shared.pickerColors, id: \.self) { c in
                     Button { model.updateGroup(group.id) { $0.color = c } } label: {
                         Circle().fill(c.color)
                             .frame(width: 18, height: 18)
@@ -196,8 +196,10 @@ struct GroupContextMenu: View {
             Button(group.isCollapsed ? "Expand Group" : "Collapse Group") { model.toggleCollapsed(group.id) }
         }
         Menu("Color") {
-            ForEach(GroupColor.allCases, id: \.self) { c in
-                Button(c.displayName) { model.updateGroup(group.id) { $0.color = c } }
+            ForEach(ColorSetStore.shared.pickerColors, id: \.self) { c in
+                Button { model.updateGroup(group.id) { $0.color = c } } label: {
+                    Label { Text((c == group.color ? "✓ " : "") + c.displayName) } icon: { Image(nsImage: ColorSetStore.shared.swatchImage(c)) }
+                }
             }
         }
         if hasTabs {
