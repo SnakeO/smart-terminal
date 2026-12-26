@@ -109,7 +109,7 @@ import Testing
 
     @Test func roundTripsBothValues() throws {
         for value in [true, false] {
-            let g = TabGroup(name: "API", color: .green, agentsCanTalk: value)
+            let g = TabGroup(name: "API", color: .slot5, agentsCanTalk: value)
             let data = try JSONEncoder().encode(g)
             let back = try JSONDecoder().decode(TabGroup.self, from: data)
             #expect(back.agentsCanTalk == value)

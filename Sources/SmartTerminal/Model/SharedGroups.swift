@@ -164,7 +164,7 @@ extension AppModel {
     /// A new group with a session no tab is showing; opens its editor to name it.
     func createGroup(withSession name: String) {
         let used = Set(shared.groups.values.map(\.color))
-        let g = TabGroup(color: GroupColor.allCases.first { $0 != .grey && !used.contains($0) } ?? .blue)
+        let g = TabGroup(color: GroupColor.slots.first { !used.contains($0) } ?? .slot8)
         changeShared { $0.set(g); $0.sessions[name] = g.id }
         editingGroupID = g.id
     }
