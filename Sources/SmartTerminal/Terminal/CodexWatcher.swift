@@ -47,9 +47,9 @@ final class CodexWatcher {
 
         // "Codex session" is the fallback title; its rollout has no human title, so use the
         // folder name for the tab unless the session has a real cwd-derived name.
+        // The folder-derived title is the tab's auto title (via agent.title -> autoTitle); don't
+        // push it as a rename, which would clobber a name the user gave the tab.
         let title = (info.cwd ?? state.cwd).map { ($0 as NSString).lastPathComponent }
-        if let t = title, t != lastTitle { lastTitle = t; onRename?(t) }
-
         var snap = AgentSnapshot(status: state.status ?? .idle, title: title, lastPrompt: state.lastPrompt,
                                  sessionID: Self.sessionID(fromRollout: path))
         snap.providerID = .codex
