@@ -416,10 +416,19 @@ public struct AgentSnapshot: Equatable, Sendable {
                             usage: ClaudeUsage? = nil, arguments: [String] = [],
                             now: Date = Date()) -> AgentSnapshot? {
         guard var status = record?.agentStatus ?? terminalTitle?.status else { return nil }
-        // The file wins (only it can say "waiting"), except a frozen "busy": Claude's
-        // own title shows ✳ while the file stopped updating, so the tab spun forever.
+        // The file wins (only it can say "waiting"), except a frozen "busy": Claude's own title
+        // shows ✳ while the file stopped updating (parked, or untouched for 10 min), so the tab
+        // spun forever.
         if record?.status == "busy", terminalTitle?.status == .idle, record?.isStale(now: now) == true {
             status = .idle
+        }
+        // "shell" means a shell is running. A foreground `!` command keeps Claude actively working,
+        // so its title stays busy and the tab stays busy. But a *background* shell left running
+        // after the turn does not — Claude's title already reads idle/waiting — and it would
+        // otherwise pin the tab to "Working" indefinitely (the status never ages out of "shell").
+        // So when the title isn't busy, trust the title.
+        if record?.status == "shell", let t = terminalTitle?.status, t != .busy {
+            status = t
         }
         let candidates: [String?] = [transcript?.customTitle, transcript?.aiTitle, transcript?.agentName,
                                      record?.meaningfulName, terminalTitle?.title]
