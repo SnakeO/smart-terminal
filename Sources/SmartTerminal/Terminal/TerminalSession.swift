@@ -28,6 +28,18 @@ final class SmartTerminalView: LocalProcessTerminalView {
         if event.phase == .ended || event.phase == .cancelled { pinchStart = 0 }
     }
 
+    // Keep a manual text selection alive while output streams. SwiftTerm's feedPrepare wipes the
+    // selection on every feed when mouse reporting is on, so during a working agent you can't
+    // highlight anything to copy it. While something is selected we stop reporting the mouse to
+    // the program, so feeds leave the selection be; it returns to normal the moment you click
+    // away. (Over a program that grabs the mouse — a TUI — hold ⇧ to start the selection, which
+    // is SwiftTerm's standard bypass.)
+    override func mouseDown(with event: NSEvent) { super.mouseDown(with: event); syncMouseReporting() }
+    override func mouseDragged(with event: NSEvent) { super.mouseDragged(with: event); syncMouseReporting() }
+    override func mouseUp(with event: NSEvent) { super.mouseUp(with: event); syncMouseReporting() }
+
+    private func syncMouseReporting() { allowMouseReporting = !selectionActive }
+
     override func bell(source: Terminal) {
         onBell?()
     }
