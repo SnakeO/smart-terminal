@@ -2,25 +2,25 @@ import AppKit
 import Foundation
 import SmartTerminalCore
 
-/// Connects Smart Terminal to the Window Mirror iPad app as a plugin (protocol 1).
+/// Connects Smart Terminal to the MonitorRoom iPad app as a plugin (protocol 1).
 ///
-/// Window Mirror shows Mac windows on an iPad; a tap on an agent should land on its exact
+/// MonitorRoom shows Mac windows on an iPad; a tap on an agent should land on its exact
 /// tab. We tell it about every open tab ("places") and about the non-Claude agents running
-/// in them, and we handle "go" (select a tab and bring its window forward). Window Mirror
+/// in them, and we handle "go" (select a tab and bring its window forward). MonitorRoom
 /// already tracks Claude Code itself, so Claude is reported as a place but left out of the
 /// agents list to avoid showing twice.
 ///
 /// Transport: one JSON object per line over the Unix socket
-/// `~/Library/Application Support/Window Mirror/plugins.sock`. If the socket isn't there
-/// (Window Mirror not running) we retry every few seconds; after any drop we reconnect and
-/// resend hello + the full lists. The person allows the plugin once in Window Mirror.
+/// `~/Library/Application Support/MonitorRoom/plugins.sock`. If the socket isn't there
+/// (MonitorRoom not running) we retry every few seconds; after any drop we reconnect and
+/// resend hello + the full lists. The person allows the plugin once in MonitorRoom.
 @MainActor
-final class WindowMirrorPlugin {
-    static let shared = WindowMirrorPlugin()
+final class MonitorRoomPlugin {
+    static let shared = MonitorRoomPlugin()
     weak var model: AppModel?
 
     private static var socketPath: String {
-        (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/Window Mirror/plugins.sock")
+        (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/MonitorRoom/plugins.sock")
     }
 
     private let ioQueue = DispatchQueue(label: "com.pluginslab.smartterminal.window-mirror")
@@ -65,7 +65,7 @@ final class WindowMirrorPlugin {
         }
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { scheduleRetry(); return }
-        // Without SO_NOSIGPIPE, a write() after Window Mirror has gone raises SIGPIPE and kills the
+        // Without SO_NOSIGPIPE, a write() after MonitorRoom has gone raises SIGPIPE and kills the
         // whole app with no crash report. Make write() fail with EPIPE instead so send() just drops.
         var noSigPipe: Int32 = 1
         setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
@@ -171,7 +171,7 @@ final class WindowMirrorPlugin {
     }
 
     /// Every tab in every open window. `id` is our stable tab UUID; `window` is the macOS
-    /// window number (a forward-ordering hint — not stable across a restart, so Window Mirror
+    /// window number (a forward-ordering hint — not stable across a restart, so MonitorRoom
     /// matches by `id`). Tabs not open in a window (unopened / remote tmux) have no window
     /// and are skipped.
     private func currentPlaces(_ model: AppModel) -> [[String: Any]] {
@@ -193,7 +193,7 @@ final class WindowMirrorPlugin {
         return out
     }
 
-    /// The agents Window Mirror can't see on its own: oh-my-pi and Antigravity. It tracks
+    /// The agents MonitorRoom can't see on its own: oh-my-pi and Antigravity. It tracks
     /// Claude and Codex itself (and de-dupes by tty if we sent them too).
     private static let ownAgentKinds: Set<String> = ["claude", "codex"]
     private func currentAgents(_ model: AppModel) -> [[String: Any]] {
