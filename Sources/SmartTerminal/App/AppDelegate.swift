@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.notifier = Notifier(model: model)
         NSApp.mainMenu = MainMenu.build(target: self)
         model.restoreOrCreate()
+        // Optionally bring every saved session back up front, not just as tabs are opened.
+        if AppModel.resumesAllOnLaunch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.model.resumeAll() }
+        }
         // smart-terminal-mcp finds it through SMART_TERMINAL_GATE.
         AgentGate.shared.model = model
         AgentGate.shared.start()
