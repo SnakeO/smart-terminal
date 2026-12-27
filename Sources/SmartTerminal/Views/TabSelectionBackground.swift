@@ -8,6 +8,8 @@ struct TabSelectionBackground: View {
     let tint: Color
     let isActive: Bool
     let hovering: Bool
+    /// An idle agent sits in the background: dull its fill so working/waiting ones stand out.
+    var isIdle: Bool = false
     var cornerRadius: CGFloat = 8
     /// Opaque surface under the tint — the terminal background in the strip, so the active
     /// tab reads as attached to the terminal below. Nil in the sidebar (it sits on the list).
@@ -22,7 +24,7 @@ struct TabSelectionBackground: View {
                 shape.strokeBorder(tint, lineWidth: 1.5)
                     .shadow(color: tint.opacity(0.7), radius: 7) // the glow — active only
             } else {
-                shape.fill(tint.opacity(hovering ? 0.55 : 0.40))
+                shape.fill(tint.opacity(hovering ? 0.55 : (isIdle ? 0.16 : 0.40)))
             }
         }
     }
