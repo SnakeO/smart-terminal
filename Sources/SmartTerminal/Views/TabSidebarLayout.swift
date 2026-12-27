@@ -474,7 +474,8 @@ private struct SessionList: View {
         // drag and hover handlers, so a click only selected when it landed just right.
         VStack(spacing: 0) {
             header(count: rows.count)
-            ScrollView {
+            ScrollViewReader { proxy in
+              ScrollView {
                 // A little space between the card-style rows, so no hairline is needed.
                 LazyVStack(spacing: 5) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { _, row in
@@ -499,6 +500,18 @@ private struct SessionList: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 10).padding(.bottom, 8)
+              }
+              // Scroll-wheel over the list switches session instead of scrolling it.
+              .overlay(ScrollToSwitch { dir in
+                  let ids = rows.compactMap(\.tabID)
+                  guard !ids.isEmpty else { return }
+                  let i = window?.activeTabID.flatMap { ids.firstIndex(of: $0) } ?? (dir > 0 ? -1 : 0)
+                  let n = ids.count
+                  model.select(ids[((i + dir) % n + n) % n])
+              })
+              .onChange(of: window?.activeTabID) { _, id in
+                  if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id.uuidString, anchor: .center) } }
+              }
             }
         }
         .background { if let palette { palette.list.ignoresSafeArea() } }
@@ -544,6 +557,56 @@ private struct SessionList: View {
 }
 
 /// A Mail-style row: title, then folder and running command, then Claude's last prompt as the preview.
+/// Turns scroll-wheel over the session list into next/previous session, instead of scrolling the
+/// list. Click-through — it only consumes scroll (via a local monitor), so taps and drags on the
+/// rows are untouched. `step(+1)` is the next session, `step(-1)` the previous.
+private struct ScrollToSwitch: NSViewRepresentable {
+    let step: (Int) -> Void
+    func makeNSView(context: Context) -> Catcher { Catcher(step: step) }
+    func updateNSView(_ view: Catcher, context: Context) { view.step = step }
+
+    final class Catcher: NSView {
+        var step: (Int) -> Void
+        private var monitor: Any?
+        private var accum: CGFloat = 0
+        init(step: @escaping (Int) -> Void) { self.step = step; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        // Only the scroll is wanted; clicks and drags fall through to the rows.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                // Pull out Sendable values; NSEvent/NSWindow can't cross onto the main actor.
+                let deltaY = event.scrollingDeltaY, precise = event.hasPreciseScrollingDeltas
+                let isMomentum = event.momentumPhase != [], loc = event.locationInWindow
+                let winNum = event.windowNumber
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, self.window?.windowNumber == winNum else { return false }
+                    guard self.convert(self.bounds, to: nil).contains(loc) else { return false }
+                    if isMomentum { return true } // swallow a trackpad fling; don't race through tabs
+                    if precise {
+                        self.accum += deltaY
+                        let notch: CGFloat = 24
+                        while abs(self.accum) >= notch {
+                            self.step(self.accum < 0 ? 1 : -1)
+                            self.accum -= self.accum < 0 ? -notch : notch
+                        }
+                    } else if deltaY != 0 {
+                        self.step(deltaY < 0 ? 1 : -1) // one step per wheel notch (down = next)
+                    }
+                    return true
+                }
+                return handled ? nil : event
+            }
+        }
+        // The monitor is torn down above when the view leaves its window, so no deinit is needed
+        // (and a @MainActor view's deinit can't touch the non-Sendable monitor under Swift 6).
+    }
+}
+
 private struct SessionRow: View {
     @Environment(\.panelPalette) private var paletteForAccent
     /// Text on the selected row: white on the system accent, dark on Claude amber.
