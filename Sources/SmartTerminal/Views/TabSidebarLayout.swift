@@ -671,7 +671,8 @@ private struct SessionRow: View {
         .padding(.horizontal, 12).padding(.vertical, 9)
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .background {
-            TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering, cornerRadius: 8)
+            TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering,
+                                   isIdle: agent?.status == .idle, cornerRadius: 8)
         }
         .attentionGlow(needsAttention && !isActive, cornerRadius: 8)
         .foregroundStyle(contentColor)
