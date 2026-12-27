@@ -34,15 +34,26 @@ final class AppLock {
     let keys: [URL]
     @ObservationIgnored private var prompt = LockPrompt()
 
+    /// Privacy ▸ Lock automatically (on by default). Off, the app never locks on its own — not at
+    /// launch, nor when the screen locks or the Mac/displays sleep. The menu's Lock command (⇧⌘L)
+    /// still works. Read live by the lock triggers, so toggling needs no relaunch.
+    static var autoLocks: Bool {
+        get { UserDefaults.standard.object(forKey: "appAutoLock") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "appAutoLock") }
+    }
+
     private init() {
         let installed = Bundle.main.bundleIdentifier == "com.pluginslab.smartterminal"
         let forced = ProcessInfo.processInfo.environment["SMART_TERMINAL_LOCK"] == "1"
         keys = ProcessInfo.processInfo.environment["SMART_TERMINAL_LOCK_NOKEY"] == "1" ? [] : Self.securityKeys()
         enabled = (installed || forced) && (!keys.isEmpty || LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil))
-        locked = enabled
+        locked = enabled && Self.autoLocks
         guard enabled else { return }
+        // Automatic locks (screen lock, sleep) honour the setting, read at event time so a change
+        // takes effect without relaunch. The menu's Lock command calls lock() directly, so it's
+        // never gated.
         let lock: @Sendable (Notification) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.lock() }
+            MainActor.assumeIsolated { if Self.autoLocks { self?.lock() } }
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"),
                                                             object: nil, queue: .main, using: lock)
