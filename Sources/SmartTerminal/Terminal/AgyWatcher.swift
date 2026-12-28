@@ -34,7 +34,12 @@ final class AgyWatcher {
     func reset() { pid = 0; arguments = []; convID = nil; cached = nil; lastTitle = nil; working = false }
 
     func update(pid: pid_t, info: AgentProcessInfo, tabID: UUID) -> AgentSnapshot? {
-        if pid != self.pid { self.pid = pid; arguments = info.arguments; convID = nil; cached = nil; lastTitle = nil }
+        if pid != self.pid {
+            self.pid = pid; arguments = info.arguments; cached = nil; lastTitle = nil
+            // Bind by the exact conversation the process was launched with — cwd matching can't
+            // tell apart several agy conversations open in one folder, and may miss them all.
+            convID = Self.conversationID(from: info.arguments)
+        }
         // Preferred: the real-time per-tab record written by the statusLine helper
         // (smart-terminal-mcp --agy-status). Exact binding, no WAL lag.
         if let snap = statusRecordSnapshot(tabID: tabID, cwd: info.cwd) { cached = snap; return snap }
@@ -47,7 +52,23 @@ final class AgyWatcher {
                 await MainActor.run { self.apply(found, cwd: cwd) }
             }
         }
-        return cached
+        // This runs only because agy's process was detected, so never report nil: a nil would make
+        // the tab look ended and offer to resume, spawning a duplicate of a running session. Until
+        // the helper or DB gives a richer snapshot, show a minimal live one.
+        return cached ?? runningFallback(info: info)
+    }
+
+    private func runningFallback(info: AgentProcessInfo) -> AgentSnapshot {
+        var snap = AgentSnapshot(status: .busy, title: info.cwd.map { ($0 as NSString).lastPathComponent }, sessionID: convID)
+        snap.providerID = .agy
+        snap.cwd = info.cwd
+        return snap
+    }
+
+    private static func conversationID(from args: [String]) -> String? {
+        if let i = args.firstIndex(of: "--conversation"), i + 1 < args.count { return args[i + 1] }
+        if let a = args.first(where: { $0.hasPrefix("--conversation=") }) { return String(a.dropFirst("--conversation=".count)) }
+        return nil
     }
 
     /// Builds a snapshot from the statusLine helper's per-tab record, if present.
