@@ -46,11 +46,14 @@ struct AttentionIndicator: ViewModifier {
         case .staticBadge:
             content.overlay(alignment: .topTrailing) { if active { badge.padding(6).allowsHitTesting(false) } }
         case .wiggle:
-            content.phaseAnimator(active && !reduce ? [0.0, -2.0, 2.0, -2.0, 2.0, 0.0] : [0.0], trigger: active) {
-                $0.offset(x: $1) } animation: { _ in .easeInOut(duration: 0.12) }
+            // Continuous (no-trigger) phaseAnimator: loops while active, and animates in the
+            // Settings preview where `active` is a constant (a trigger would never fire there).
+            // Four quick shakes, then a calm settle at 0, forever.
+            content.phaseAnimator(active && !reduce ? [0.0, -2.5, 2.5, -2.5, 2.5] : [0.0]) {
+                $0.offset(x: $1) } animation: { $0 == 0 ? .easeOut(duration: 1.2) : .easeInOut(duration: 0.09) }
         case .bounce:
-            content.phaseAnimator(active && !reduce ? [0.0, -4.0] : [0.0], trigger: active) {
-                $0.offset(y: $1) } animation: { _ in .interpolatingSpring(stiffness: 240, damping: 9) }
+            content.phaseAnimator(active && !reduce ? [0.0, -4.0] : [0.0]) {
+                $0.offset(y: $1) } animation: { $0 == 0 ? .easeIn(duration: 0.9) : .interpolatingSpring(stiffness: 240, damping: 9) }
         case .shimmer:
             content.overlay { if active {
                 GeometryReader { geo in
@@ -94,8 +97,16 @@ extension View {
 // MARK: - Live preview tile (settings)
 
 extension SelectionStyle {
-    /// A solid fill reads as light, so its text flips dark; the others keep light text.
-    var flipsText: Bool { self == .accentFill }
+    /// Styles that fill the whole surface with the full-strength tint, so the text must contrast
+    /// with that tint (via onColor) rather than the window — otherwise a light tile colour leaves
+    /// light text unreadable on a light fill. The partial-fill styles keep the normal text colour,
+    /// since the dull list shows through and the window's light/dark still governs legibility.
+    var flipsText: Bool {
+        switch self {
+        case .whiteBorder, .accentFill, .lift, .recessed: return true
+        case .leftBar, .glowRing, .brighter, .cornerDot: return false
+        }
+    }
 }
 
 /// A miniature session row used for the Settings previews. Pass `selection` to show it as the
