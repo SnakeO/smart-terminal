@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         debug = DebugChannel(model: model, app: self)
         #endif
         NSApp.activate()
+        // Register agy's real-time status hand-off on launch (idempotent, non-destructive), so its
+        // per-tab status helper runs without anyone opening the setup menu.
+        Task.detached(priority: .utility) { HandoffSetup.autoInstallAgy() }
         // After the restored front tabs have started their shells.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.offerToEndLeftovers(quietIfNone: true) }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
