@@ -350,7 +350,11 @@ final class AppModel {
     func select(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.select(tabID) }
-        clearIndicators(tabID)
+        if attention.contains(tabID) {
+            markSeenAfterDwell(tabID)   // a needs-you tile is only "seen" after a ~1s dwell
+        } else {
+            clearIndicators(tabID)      // activity / notifications clear on sight
+        }
     }
 
     func closeTab(_ tabID: UUID) {
@@ -384,6 +388,7 @@ final class AppModel {
     func rename(tab tabID: UUID, to title: String?) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.rename(tab: tabID, to: title) }
+        saveNow()   // a deliberate rename is persisted at once, never lost to the 400ms save debounce
     }
 
     func setTabColor(_ tabID: UUID, to color: GroupColor?) {
@@ -806,7 +811,26 @@ final class AppModel {
         activity.insert(tabID)
     }
 
+    @ObservationIgnored private var attentionDwell: [UUID: DispatchWorkItem] = [:]
+
+    /// Mark a needs-you tile as seen only after the user dwells on it ~1s, so a quick click-through
+    /// doesn't clear it. Selecting the tab again restarts the clock; if the user has moved off the
+    /// tab by the time it fires, nothing is cleared.
+    func markSeenAfterDwell(_ tabID: UUID) {
+        attentionDwell[tabID]?.cancel()
+        guard attention.contains(tabID) || activity.contains(tabID) else { attentionDwell[tabID] = nil; return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.attentionDwell[tabID] = nil
+            guard self.isFrontmost(tabID) else { return }   // still being looked at?
+            self.clearIndicators(tabID, reason: "dwell 1s")
+        }
+        attentionDwell[tabID] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+    }
+
     func clearIndicators(_ tabID: UUID, reason: String = "select") {
+        attentionDwell[tabID]?.cancel(); attentionDwell[tabID] = nil
         if attention.contains(tabID) {
             attention.remove(tabID); updateBadge()
             DebugLog.write("clear attention \(tabID.uuidString.prefix(4)) (\(reason))")
