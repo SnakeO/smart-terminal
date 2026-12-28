@@ -608,15 +608,15 @@ public struct SubagentActivity: Equatable, Sendable {
     }
 }
 
-/// When a hidden tab may be unloaded: its work lives in tmux (here or over ssh), so
-/// ending the local shell and tmux client loses nothing and the tab reattaches when
-/// opened. Kept while a Claude in it works or waits, or the tab wants attention,
-/// since an unloaded tab is no longer watched.
+/// When a hidden tab may be unloaded: it runs a plain shell whose work lives in tmux (here or
+/// over ssh), so ending the local shell and tmux client loses nothing and the tab reattaches when
+/// opened. A tab running an agent is always kept — even an idle-looking agent may hold a live
+/// connection it needs (scheduled jobs, background work over its socket), which unloading would
+/// drop — and so is one that wants attention, since an unloaded tab is no longer watched.
 public enum IdleUnload {
     public static func shouldUnload(hiddenFor: TimeInterval, after threshold: TimeInterval, inTmux: Bool,
                                     agent: AgentStatus?, wantsAttention: Bool) -> Bool {
-        guard inTmux, hiddenFor >= threshold, !wantsAttention else { return false }
-        return agent == nil || agent == .idle
+        inTmux && hiddenFor >= threshold && !wantsAttention && agent == nil
     }
 }
 
