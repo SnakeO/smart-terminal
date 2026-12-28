@@ -61,10 +61,19 @@ extension AppModel {
         var tabID: UUID? { if case .tab(let t) = self { t.id } else { nil } }
     }
 
-    /// The rows of a list in the order every device shows them.
+    /// The rows of a list in the order every device shows them. In All Sessions, tabs whose group
+    /// the user has hidden (HiddenGroupsStore) are left out; the group still shows if selected.
     func rows(in category: TabCategory, window windowID: UUID) -> [SessionListRow] {
-        let tabs = (window(windowID)?.tabs ?? []).filter(category.contains)
-        let all = tabs.map(SessionListRow.tab) + unopenedSessions(in: category, window: windowID).map(SessionListRow.unopened)
+        var tabs = (window(windowID)?.tabs ?? []).filter(category.contains)
+        var unopened = unopenedSessions(in: category, window: windowID)
+        if category == .all {
+            let hidden = HiddenGroupsStore.shared.hidden
+            if !hidden.isEmpty {
+                tabs = tabs.filter { $0.groupID.map { !hidden.contains($0) } ?? true }
+                unopened = unopened.filter { self.shared.group(of: $0.name).map { !hidden.contains($0) } ?? true }
+            }
+        }
+        let all = tabs.map(SessionListRow.tab) + unopened.map(SessionListRow.unopened)
         return shared.sorted(all, key: rowKey, group: category == .all ? { row in
             switch row {
             case .tab(let t): t.groupID
