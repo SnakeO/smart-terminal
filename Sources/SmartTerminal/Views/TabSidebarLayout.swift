@@ -582,10 +582,21 @@ private struct ScrollToSwitch: NSViewRepresentable {
                 // Pull out Sendable values; NSEvent/NSWindow can't cross onto the main actor.
                 let deltaY = event.scrollingDeltaY, precise = event.hasPreciseScrollingDeltas
                 let isMomentum = event.momentumPhase != [], loc = event.locationInWindow
-                let winNum = event.windowNumber
+                let winNum = event.windowNumber, modsRaw = event.modifierFlags.rawValue
                 let handled = MainActor.assumeIsolated { () -> Bool in
                     guard let self, self.window?.windowNumber == winNum else { return false }
                     guard self.convert(self.bounds, to: nil).contains(loc) else { return false }
+                    // Switch only with the configured modifier held (default ⌥); otherwise return the
+                    // event so the list scrolls normally.
+                    let mods = NSEvent.ModifierFlags(rawValue: modsRaw)
+                    switch ScrollSwitchKey(rawValue: UserDefaults.standard.string(forKey: ScrollSwitchKey.defaultsKey) ?? "") ?? .option {
+                    case .off: return false
+                    case .any: break
+                    case .option:  guard mods.contains(.option)  else { return false }
+                    case .command: guard mods.contains(.command) else { return false }
+                    case .control: guard mods.contains(.control) else { return false }
+                    case .shift:   guard mods.contains(.shift)   else { return false }
+                    }
                     if isMomentum { return true } // swallow a trackpad fling; don't race through tabs
                     if precise {
                         self.accum += deltaY
@@ -629,7 +640,7 @@ private struct SessionRow: View {
     private var effectiveColor: GroupColor? { tab.effectiveColor(in: group) }
     /// The active row's fill is a solid, light color, so its text switches to the color's
     /// dark on-color for contrast; inactive rows keep the normal light text.
-    private var contentColor: Color { isActive ? (effectiveColor?.onColor ?? .primary) : .primary }
+    private var contentColor: Color { isActive && IndicatorStore.shared.selection.flipsText ? (effectiveColor?.onColor ?? .primary) : .primary }
     private var secondaryStyle: AnyShapeStyle { isActive ? AnyShapeStyle(contentColor.opacity(0.72)) : AnyShapeStyle(.secondary) }
     private var tertiaryStyle: AnyShapeStyle { isActive ? AnyShapeStyle(contentColor.opacity(0.55)) : AnyShapeStyle(.tertiary) }
     /// An agent on this tab is waiting on the person (needs an answer, or finished and unseen).
@@ -672,9 +683,11 @@ private struct SessionRow: View {
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .background {
             TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering,
-                                   isIdle: agent?.status == .idle, cornerRadius: 8)
+                                   isIdle: agent?.status == .idle, selection: IndicatorStore.shared.selection, cornerRadius: 8)
         }
-        .attentionGlow(needsAttention && !isActive, cornerRadius: 8)
+        .attention(IndicatorStore.shared.attention, color: effectiveColor?.color ?? .orange,
+                   active: needsAttention && !isActive, cornerRadius: 8)
+        .selectionLift(IndicatorStore.shared.selection, isActive)
         .foregroundStyle(contentColor)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
