@@ -392,6 +392,8 @@ private struct GitLine: View {
     let folder: String?
     /// On the selected row's accent fill, where green and red don't read.
     let onAccent: Bool
+    var showBranch = true
+    var showCounts = true
 
     private var secondary: AnyShapeStyle {
         onAccent ? AnyShapeStyle(onAccentColor.opacity(0.85)) : AnyShapeStyle(.secondary)
@@ -402,17 +404,19 @@ private struct GitLine: View {
             if let folder {
                 Text(folder).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
             }
-            branchChip
-            if status.ahead > 0 || status.behind > 0 {
-                HStack(spacing: 3) {
-                    if status.ahead > 0 { Text("↑\(status.ahead)") }
-                    if status.behind > 0 { Text("↓\(status.behind)") }
+            if showBranch {
+                branchChip
+                if status.ahead > 0 || status.behind > 0 {
+                    HStack(spacing: 3) {
+                        if status.ahead > 0 { Text("↑\(status.ahead)") }
+                        if status.behind > 0 { Text("↓\(status.behind)") }
+                    }
+                    .monospacedDigit()
+                    .help("\(status.ahead) ahead, \(status.behind) behind upstream")
                 }
-                .monospacedDigit()
-                .help("\(status.ahead) ahead, \(status.behind) behind upstream")
             }
             Spacer(minLength: 4)
-            diff
+            if showCounts { diff }
         }
         .font(.callout)
         .foregroundStyle(secondary)
@@ -656,26 +660,31 @@ private struct SessionRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    indicator
-                    titleView
+                    if fields.isOn(.icon) { indicator }
+                    if fields.isOn(.name) || isRenaming { titleView }
                     Spacer(minLength: 4)
                     if let tmux = tmuxPill { TmuxPill(label: tmux.label, help: tmux.help, onAccent: isActive) }
                     closeButton.opacity(hovering || isActive ? 1 : 0)
                 }
-                // Always a second line, so every row is at least as tall (and as easy to hit).
-                if let git = model.git.status(for: Self.folder(of: tab, model: model)) {
-                    GitLine(status: git, folder: folderLabel, onAccent: isActive)
-                } else {
-                    Text(detail ?? " ")
-                        .font(.callout)
-                        .foregroundStyle(secondaryStyle)
-                        .lineLimit(1).truncationMode(.middle)
+                if let sub = subtitleLine {
+                    Text(sub).font(.callout).foregroundStyle(secondaryStyle).lineLimit(1).truncationMode(.middle)
                 }
-                if let prompt = agent?.lastPrompt {
-                    Text(prompt)
-                        .font(.callout)
-                        .foregroundStyle(tertiaryStyle)
-                        .lineLimit(2)
+                if fields.isOn(.branch) || fields.isOn(.counts),
+                   let git = model.git.status(for: Self.folder(of: tab, model: model)) {
+                    GitLine(status: git, folder: nil, onAccent: isActive,
+                            showBranch: fields.isOn(.branch), showCounts: fields.isOn(.counts))
+                }
+                if fields.isOn(.prompt), let prompt = agent?.lastPrompt {
+                    Text(prompt).font(.callout).foregroundStyle(tertiaryStyle).lineLimit(2)
+                }
+                if fields.isOn(.status), let st = statusLine {
+                    Text(st).font(.callout).foregroundStyle(tertiaryStyle).lineLimit(1)
+                }
+                if fields.isOn(.tokens), let tok = tokensLine {
+                    Text(tok).font(.callout).foregroundStyle(tertiaryStyle).lineLimit(1).monospacedDigit()
+                }
+                if fields.isOn(.sessionID), let sid = agent?.sessionID, !sid.isEmpty {
+                    Text("…" + sid.suffix(12)).font(.callout).foregroundStyle(tertiaryStyle).lineLimit(1).monospacedDigit()
                 }
             }
         }
@@ -775,6 +784,38 @@ private struct SessionRow: View {
         if let cmd = model.titleBars[tab.id]?.command, !tab.displayTitle.contains(cmd) { parts.append(cmd) }
         if let n = agent?.prNumber { parts.append("PR #\(n)") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var fields: TileFieldStore { TileFieldStore.shared }
+
+    /// Folder · agent kind — the fields that share the subtitle line.
+    private var subtitleLine: String? {
+        var parts: [String] = []
+        if fields.isOn(.folder), let cwd = Self.folder(of: tab, model: model) {
+            parts.append(TerminalSession.prettyFolder(cwd))
+        }
+        if fields.isOn(.agentKind), let kind = agent?.providerID.rawValue { parts.append(kind) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var statusLine: String? {
+        guard let agent else { return nil }
+        switch agent.status {
+        case .busy:    return "Working"
+        case .waiting: return agent.waitingFor ?? "Waiting for you"
+        case .idle:    return "Idle"
+        }
+    }
+
+    private var tokensLine: String? {
+        guard let n = agent?.usage?.contextTokens, n > 0 else { return nil }
+        return Self.compactCount(n) + " context"
+    }
+
+    private static func compactCount(_ n: Int) -> String {
+        if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
+        if n >= 1_000 { return "\(n / 1000)k" }
+        return "\(n)"
     }
 
     @ViewBuilder private var indicator: some View {
