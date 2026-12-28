@@ -110,6 +110,7 @@ struct SettingsView: View {
             }
         }
         IndicatorSettings()
+        TileFieldSettings()
     }
 
     @ViewBuilder private var sessionsPane: some View {
