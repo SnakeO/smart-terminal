@@ -127,12 +127,32 @@ final class CodexWatcher {
 
     /// "rollout-<ts>-<uuid>.jsonl" -> "<uuid>"
     static func sessionID(fromRollout path: String) -> String? {
+        // Authoritative: the session_meta on the rollout's first line carries the exact id codex
+        // uses for `resume`. Needed because a *resumed* session's file is named
+        // rollout-<ts>-<parentId>_<newId>.jsonl, so the filename heuristic alone would return a
+        // mangled "<tail-of-parent>_<newId>" — which `codex resume` rejects as unknown.
+        if let id = sessionIDFromMeta(path) { return id }
         let name = (path as NSString).lastPathComponent
-        let base = name.hasSuffix(".jsonl") ? String(name.dropLast(6)) : name
+        var base = name.hasSuffix(".jsonl") ? String(name.dropLast(6)) : name
+        // A resumed rollout joins parent and new ids with "_"; the new id is what resume wants.
+        if let us = base.lastIndex(of: "_") { base = String(base[base.index(after: us)...]) }
         // The session uuid is the trailing 5 dash-groups.
         let parts = base.split(separator: "-")
         guard parts.count >= 5 else { return base }
         return parts.suffix(5).joined(separator: "-")
+    }
+
+    /// Reads `payload.session_id` from the rollout's first line (session_meta), if the file is a
+    /// plain `.jsonl` we can read. Returns nil for anything unreadable (e.g. a `.zst` archive).
+    private static func sessionIDFromMeta(_ path: String) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else { return nil }
+        defer { try? h.close() }
+        let data = (try? h.read(upToCount: 64 * 1024)) ?? Data()
+        let first = data.firstIndex(of: 0x0a).map { data[..<$0] } ?? data
+        guard let o = (try? JSONSerialization.jsonObject(with: first)) as? [String: Any],
+              let payload = o["payload"] as? [String: Any],
+              let id = (payload["session_id"] ?? payload["id"]) as? String, !id.isEmpty else { return nil }
+        return id
     }
 
     static func scan(path: String, into state: inout CodexRolloutState) {
