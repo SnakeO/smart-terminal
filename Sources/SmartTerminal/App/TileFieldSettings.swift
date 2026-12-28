@@ -21,7 +21,7 @@ struct TileFieldSettings: View {
                 preset("Everything", TileField.allCases)
                 Spacer(minLength: 0)
             }
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(TileField.allCases.enumerated()), id: \.element) { i, f in
                     if i > 0 { Divider() }
                     Toggle(isOn: Binding(get: { store.isOn(f) }, set: { store.set(f, $0) })) {
@@ -29,8 +29,10 @@ struct TileFieldSettings: View {
                             Text(f.title).font(.system(size: 13))
                             Text(f.blurb).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(.switch)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 7)
                 }
             }

@@ -69,6 +69,7 @@ private struct StyleCell<Preview: View>: View {
     let title: String, blurb: String, selected: Bool
     let action: () -> Void
     @ViewBuilder let preview: Preview
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -81,10 +82,12 @@ private struct StyleCell<Preview: View>: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 11).fill(selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.18), lineWidth: selected ? 2 : 1))
+            .background(RoundedRectangle(cornerRadius: 11).fill(selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(hovering ? 0.12 : 0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(hovering ? 0.38 : 0.18), lineWidth: selected ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 11)) // whole cell is the hit target, not just the text
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
