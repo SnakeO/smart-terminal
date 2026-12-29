@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(ScrollSwitchKey.defaultsKey) private var scrollKeyRaw = ScrollSwitchKey.option.rawValue
     @AppStorage(AttentionSound.enabledKey) private var agentSoundOn = false
     @AppStorage(AttentionSound.nameKey) private var agentSoundName = AttentionSound.defaultName
+    @AppStorage(AttentionSound.repeatKey) private var agentSoundRepeat = 1
     @State private var shortcutRecorder = ShortcutRecorderController()
 
     var body: some View {
@@ -152,6 +153,17 @@ struct SettingsView: View {
                     Button { AttentionSound.preview(agentSoundName) } label: { Image(systemName: "play.circle") }
                         .buttonStyle(.borderless).help("Preview the sound")
                 }
+            }
+            Divider().padding(.leading, 12)
+            SettingsRow("Repeat", "How many times to play per alert. “Until I open it” keeps playing until you click the tile (or it goes idle).") {
+                Picker("", selection: $agentSoundRepeat) {
+                    Text("Once").tag(1)
+                    Text("2×").tag(2)
+                    Text("3×").tag(3)
+                    Text("5×").tag(5)
+                    Text("10×").tag(10)
+                    Text("Until I open it").tag(0)
+                }.labelsHidden().frame(maxWidth: 150)
             }
         }
         SettingsGroup("Coding agents watched") {
