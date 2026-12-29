@@ -803,6 +803,7 @@ final class AppModel {
         attention.insert(tabID)
         updateBadge()
         NSApp.requestUserAttention(.informationalRequest)
+        AttentionSound.play()
     }
 
     func markActivity(_ tabID: UUID) {
