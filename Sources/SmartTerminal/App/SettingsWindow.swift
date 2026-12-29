@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var colorStore = ColorSetStore.shared
     @State private var shortcutStore = ShortcutStore.shared
     @AppStorage(ScrollSwitchKey.defaultsKey) private var scrollKeyRaw = ScrollSwitchKey.option.rawValue
+    @AppStorage(AttentionSound.enabledKey) private var agentSoundOn = false
+    @AppStorage(AttentionSound.nameKey) private var agentSoundName = AttentionSound.defaultName
     @State private var shortcutRecorder = ShortcutRecorderController()
 
     var body: some View {
@@ -135,6 +137,23 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var agentsPane: some View {
+        SettingsGroup("Alerts") {
+            SettingsRow("Play a sound when an agent needs you", "Plays when a session starts waiting on you — a permission prompt or a question — while it isn't the front tab.") {
+                Toggle("", isOn: $agentSoundOn).labelsHidden().toggleStyle(.switch)
+            }
+            Divider().padding(.leading, 12)
+            SettingsRow("Alert sound", "Which system sound to play; choosing one previews it.") {
+                HStack(spacing: 8) {
+                    Picker("", selection: $agentSoundName) {
+                        ForEach(AttentionSound.choices, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden().frame(maxWidth: 150)
+                    .onChange(of: agentSoundName) { _, name in AttentionSound.preview(name) }
+                    Button { AttentionSound.preview(agentSoundName) } label: { Image(systemName: "play.circle") }
+                        .buttonStyle(.borderless).help("Preview the sound")
+                }
+            }
+        }
         SettingsGroup("Coding agents watched") {
             AgentRow("Claude Code", "Status, title & tokens", on: true)
             Divider().padding(.leading, 12)
