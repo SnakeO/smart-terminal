@@ -63,8 +63,7 @@ private struct MarkerPreview: View {
         case .box:
             VStack(alignment: .leading, spacing: 5) { header; tiles(bar: false) }
                 .padding(5)
-                .background(RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.07)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(0.5), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(accent.opacity(0.6), lineWidth: 1))
         }
     }
 
