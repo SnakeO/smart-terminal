@@ -182,6 +182,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
         super.init()
         view.processDelegate = self
         view.wantsLayer = true
+        // SwiftTerm defaults to 500 lines of scrollback — too small to scroll back through or to
+        // find in. Keep a generous history so Find reaches text that has scrolled off screen.
+        view.getTerminal().changeScrollback(Self.scrollbackLines)
         profile.apply(to: view, fontSize: fontSize)
         view.onBell = { [weak self] in self.map { $0.onBell?($0) } }
         view.onOutput = { [weak self] in self.map { $0.onOutput?($0) } }
@@ -200,6 +203,9 @@ final class TerminalSession: NSObject, LocalProcessTerminalViewDelegate {
     /// a `tmux list-clients` process) add up. Bells and output still arrive at once;
     /// only cwd, title and Claude status lag by up to that long in a hidden tab.
     static let backgroundPollEvery = 5
+
+    /// Lines of scrollback each terminal keeps (SwiftTerm's own default is only 500).
+    static let scrollbackLines = 10_000
 
     private func tick() {
         pollTicks &+= 1
