@@ -594,8 +594,8 @@ private struct SessionList: View {
             ForEach(sec.rows) { rowView($0, showBar: false) }
         }
         .padding(boxed ? 7 : 0)
-        .background { if boxed { RoundedRectangle(cornerRadius: 13).fill(tint.opacity(0.05)) } }
-        .overlay { if boxed { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.35), lineWidth: 1) } }
+        // Bordered group: just the colored border, no tinted fill.
+        .overlay { if boxed { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.45), lineWidth: 1) } }
         .padding(.bottom, boxed ? 6 : 10)
     }
 

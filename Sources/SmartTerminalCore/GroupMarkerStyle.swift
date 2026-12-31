@@ -8,7 +8,7 @@ public enum GroupMarkerStyle: String, CaseIterable, Sendable {
     case none
     /// Tiles are gathered into labeled sections, one header per group.
     case headers
-    /// Each group's tiles sit inside a bordered, lightly tinted box.
+    /// Each group's tiles sit inside a bordered box (no fill).
     case box
 
     public var title: String {
@@ -25,7 +25,7 @@ public enum GroupMarkerStyle: String, CaseIterable, Sendable {
         case .bar: return "A colored line on each tile (current)"
         case .none: return "No group line; tiles keep their own color"
         case .headers: return "Gather each group under a labeled header"
-        case .box: return "A bordered, tinted box around each group"
+        case .box: return "A bordered box around each group"
         }
     }
 
