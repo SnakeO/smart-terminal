@@ -8,6 +8,14 @@ import Testing
                             startedAt: 1000, nameSince: since)
     }
 
+    @Test func branchAutoNameIsNotARename() {
+        var t = RenameTracker()
+        _ = t.observe(["a": rec("smart-terminal")])              // the name the tab already has
+        // Branching swaps in an auto "… (Branch)" name (still nameSource "user") — must be ignored,
+        // or it overwrites the tab's name.
+        #expect(t.observe(["a": rec("why does it keep turning off? (Branch)", since: 70_000)]).isEmpty)
+    }
+
     @Test func aRenameIsReportedOnce() {
         var t = RenameTracker()
         #expect(t.observe(["a": rec("x-9f", "derived")]).isEmpty)
