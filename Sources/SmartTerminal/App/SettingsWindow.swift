@@ -16,6 +16,8 @@ struct SettingsView: View {
     @AppStorage(AttentionSound.nameKey) private var agentSoundName = AttentionSound.defaultName
     @AppStorage(AttentionSound.repeatKey) private var agentSoundRepeat = 1
     @State private var shortcutRecorder = ShortcutRecorderController()
+    @State private var voiceStore = VoiceSettingsStore.shared
+    @State private var voicePermissions = SpeechTranscriber.authorizationStatus()
 
     var body: some View {
         let _ = model.profileRevision
@@ -34,6 +36,7 @@ struct SettingsView: View {
                     case .appearance: appearancePane
                     case .sessions:   sessionsPane
                     case .agents:     agentsPane
+                    case .voice:      voicePane
                     case .keyboard:   keyboardPane
                     case .privacy:    privacyPane
                     }
@@ -179,6 +182,83 @@ struct SettingsView: View {
         infoNote("Letting the agents in a group talk to each other (\u{201C}Rooms\u{201D}) is a per-group switch — right-click a group and tick \u{201C}Agents can talk freely.\u{201D}")
     }
 
+    @ViewBuilder private var voicePane: some View {
+        SettingsGroup("Voice dictation") {
+            SettingsRow("Dictate to agents", "Hold \u{2303}\u{2303} (press Control twice, keep the second held) to talk; release to send. Your speech becomes a message routed to the session you named.") {
+                Toggle("", isOn: Binding(
+                    get: { voiceStore.settings.enabled },
+                    set: { on in
+                        if on {
+                            Task {
+                                let granted = await SpeechTranscriber.requestAuthorization()
+                                voicePermissions = SpeechTranscriber.authorizationStatus()
+                                voiceStore.update { $0.enabled = granted }
+                            }
+                        } else {
+                            voiceStore.update { $0.enabled = false }
+                        }
+                    }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            if !(voicePermissions.speech && voicePermissions.mic) {
+                Divider().padding(.leading, 12)
+                SettingsRow("Permissions", "Dictation needs the microphone and speech recognition. macOS asks the first time; you can also grant them in System Settings \u{203A} Privacy.") {
+                    Button("Grant Access\u{2026}") {
+                        Task { _ = await SpeechTranscriber.requestAuthorization(); voicePermissions = SpeechTranscriber.authorizationStatus() }
+                    }
+                }
+            }
+        }
+        SettingsGroup("Interpreter") {
+            SettingsRow("Command", "The CLI that reads your words plus the open sessions and picks the target + drafts the message. It receives everything on stdin \u{2014} never on the command line.") {
+                Picker("", selection: Binding(
+                    get: { voiceStore.settings.preset },
+                    set: { p in voiceStore.update { $0.applyPreset(p) } })) {
+                    ForEach(InterpreterPreset.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().frame(maxWidth: 160)
+            }
+            Divider().padding(.leading, 12)
+            SettingsRow("Executable", "Name on your PATH, or an absolute path.") {
+                TextField("", text: voiceBinding(\.executable))
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                    .disabled(voiceStore.settings.preset != .custom)
+            }
+            Divider().padding(.leading, 12)
+            SettingsRow("Arguments", "Non-interactive flags, space-separated. The prompt itself is fed on stdin.") {
+                TextField("", text: voiceArgsBinding)
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                    .disabled(voiceStore.settings.preset != .custom)
+            }
+            Divider().padding(.leading, 12)
+            SettingsRow("Timeout", "How long to wait for the interpreter before giving up.") {
+                Picker("", selection: voiceBinding(\.timeoutSeconds)) {
+                    Text("15s").tag(15); Text("30s").tag(30); Text("60s").tag(60); Text("120s").tag(120)
+                }.labelsHidden().frame(maxWidth: 110)
+            }
+        }
+        SettingsGroup("Recognition") {
+            SettingsRow("On-device only", "Transcribe locally, never sending audio to Apple. Off lets macOS fall back to its server recognizer for languages without an on-device model.") {
+                Toggle("", isOn: voiceBinding(\.onDeviceOnly)).labelsHidden().toggleStyle(.switch)
+            }
+            Divider().padding(.leading, 12)
+            SettingsRow("Send recent context", "Include each session's last prompt and what it's waiting on, so references like \u{201C}the other codex\u{201D} resolve. Off sends only the names.") {
+                Toggle("", isOn: voiceBinding(\.includeRecentContext)).labelsHidden().toggleStyle(.switch)
+            }
+        }
+        infoNote("Audio is captured only while you hold the shortcut and is never written to disk. The interpreter only proposes a destination and message \u{2014} Smart Terminal checks the session still runs that agent and the message is a single safe line before sending.")
+    }
+
+    private func voiceBinding<T>(_ keyPath: WritableKeyPath<VoiceSettings, T>) -> Binding<T> {
+        Binding(get: { voiceStore.settings[keyPath: keyPath] },
+                set: { value in voiceStore.update { $0[keyPath: keyPath] = value } })
+    }
+
+    private var voiceArgsBinding: Binding<String> {
+        Binding(get: { voiceStore.settings.arguments.joined(separator: " ") },
+                set: { text in voiceStore.update { $0.arguments = text.split(separator: " ").map(String.init) } })
+    }
+
     @ViewBuilder private var keyboardPane: some View {
         SettingsGroup("Editing in a terminal") {
             SettingsRow("Word keys", "\u{2325}\u{232B} deletes the previous word; \u{2325}\u{2190} / \u{2325}\u{2192} jump by word — always on, whatever the Option-as-Meta setting") {
@@ -250,18 +330,18 @@ struct SettingsView: View {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, sessions, agents, keyboard, privacy
+    case general, appearance, sessions, agents, voice, keyboard, privacy
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: return "General"; case .appearance: return "Appearance"; case .sessions: return "Sessions"
-        case .agents: return "Agents"; case .keyboard: return "Keyboard"; case .privacy: return "Privacy"
+        case .agents: return "Agents"; case .voice: return "Voice"; case .keyboard: return "Keyboard"; case .privacy: return "Privacy"
         }
     }
     var icon: String {
         switch self {
         case .general: return "gearshape"; case .appearance: return "paintpalette"; case .sessions: return "rectangle.stack"
-        case .agents: return "sparkles"; case .keyboard: return "keyboard"; case .privacy: return "lock"
+        case .agents: return "sparkles"; case .voice: return "mic.fill"; case .keyboard: return "keyboard"; case .privacy: return "lock"
         }
     }
 }
