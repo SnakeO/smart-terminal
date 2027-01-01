@@ -909,7 +909,9 @@ private struct SessionRow: View {
             Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 16, height: 16)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(isActive ? AnyShapeStyle(onAccentColor.opacity(0.85)) : AnyShapeStyle(.secondary))
+        // Track the title's colour (dimmed) so the × stays visible on dark/black cards, where a
+        // plain .secondary grey washed out.
+        .foregroundStyle(isActive ? AnyShapeStyle(onAccentColor.opacity(0.85)) : AnyShapeStyle(contentColor.opacity(0.75)))
         .help("Close Tab (⌘W)")
     }
 
