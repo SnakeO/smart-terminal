@@ -68,7 +68,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSAppleEventsUsageDescription</key><string>Smart Terminal reads your open Terminal.app tabs so it can import them.</string>
-      <key>NSSupportsAutomaticTermination</key><false/>
+    <key>NSMicrophoneUsageDescription</key><string>Smart Terminal uses the microphone while you hold the voice shortcut, to dictate messages to your agents.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Smart Terminal turns your speech into messages for your agents. If enabled, Apple speech services may process the audio.</string>
+    <key>NSSupportsAutomaticTermination</key><false/>
     <key>NSSupportsSuddenTermination</key><false/>
     <key>UTExportedTypeDeclarations</key>
     <array>
