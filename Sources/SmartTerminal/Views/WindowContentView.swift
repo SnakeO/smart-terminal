@@ -9,6 +9,10 @@ struct WindowContentView: View {
 
     var body: some View {
         let _ = model.profileRevision // re-render chrome (sidebar tint, margins, blur) on a profile change
+        layoutBody.overlay(alignment: .top) { VoiceHUD(windowID: windowID, model: model) }
+    }
+
+    @ViewBuilder private var layoutBody: some View {
         switch tabLayout {
         case .strip:
             VStack(spacing: 0) {
