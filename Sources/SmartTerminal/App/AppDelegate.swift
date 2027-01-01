@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Task.detached(priority: .utility) { HandoffSetup.autoInstallAgy() }
         // Push-to-talk voice dictation: hold double-Control to dictate a message to an agent.
         pushToTalk.isEnabled = { VoiceSettingsStore.shared.settings.enabled }
+        pushToTalk.activeModifier = { VoiceSettingsStore.shared.settings.pushToTalkModifier }
         pushToTalk.onStart = { [weak self] in self?.model.voice.beginListening() }
         pushToTalk.onStop = { [weak self] in self?.model.voice.finishListening() }
         pushToTalk.onCancel = { [weak self] in self?.model.voice.cancel() }
