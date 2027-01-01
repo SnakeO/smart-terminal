@@ -31,7 +31,8 @@ struct VoiceHUD: View {
                     Text(partial.isEmpty ? "Listening…" : partial)
                         .foregroundStyle(partial.isEmpty ? .primary : .secondary)
                         .lineLimit(2).frame(maxWidth: 360, alignment: .leading)
-                    Text("Release ⌃ to send").font(.caption).foregroundStyle(.tertiary)
+                    Text("Release \(VoiceSettingsStore.shared.settings.pushToTalkModifier.symbol) to send")
+                        .font(.caption).foregroundStyle(.tertiary)
                 }
             }
         case .transcribing:

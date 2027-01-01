@@ -1,13 +1,13 @@
 import AppKit
 import SmartTerminalCore
 
-/// Watches local keyboard events for the double-Control-hold push-to-talk gesture and drives the
+/// Watches local keyboard events for the double-tap-and-hold push-to-talk gesture and drives the
 /// pure `PushToTalkGesture` state machine, calling back when listening should start/stop/cancel.
+/// The modifier to double-tap (Control by default) is configurable in Settings.
 ///
 /// A LOCAL monitor (fires only while Smart Terminal is active) — no Accessibility permission. It
-/// never swallows events, so ordinary Control shortcuts (⌃C, ⌃Tab, …) keep working; the gesture
-/// only arms on a deliberate double-tap-then-hold of the same Control key while a terminal view is
-/// first responder.
+/// never swallows events, so ordinary shortcuts (⌃C, ⌘T, …) keep working; the gesture only arms on
+/// a deliberate double-tap-then-hold of the same key while a terminal view is first responder.
 @MainActor
 final class PushToTalkMonitor {
     var onStart: (() -> Void)?
@@ -15,14 +15,13 @@ final class PushToTalkMonitor {
     var onCancel: (() -> Void)?
     /// Gate: the feature is enabled in Settings.
     var isEnabled: () -> Bool = { false }
+    /// Which modifier's double-tap-and-hold triggers listening.
+    var activeModifier: () -> PushToTalkModifier = { .control }
 
     private var monitor: Any?
     private var gesture = PushToTalkGesture()
-    private var controlKeyCode: UInt16?
+    private var pressedKeyCode: UInt16?
     private var holdTimer: Timer?
-
-    private static let leftControl: UInt16 = 59
-    private static let rightControl: UInt16 = 62
 
     func start() {
         guard monitor == nil else { return }
@@ -31,9 +30,9 @@ final class PushToTalkMonitor {
         ) { [weak self] event in
             // NSEvent isn't Sendable: pull out the primitives before hopping onto the main actor.
             let type = event.type, keyCode = event.keyCode, ts = event.timestamp
-            let hasControl = event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.control)
+            let flagsRaw = event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
             MainActor.assumeIsolated {
-                self?.process(type: type, keyCode: keyCode, hasControl: hasControl, timestamp: ts)
+                self?.process(type: type, keyCode: keyCode, flagsRaw: flagsRaw, timestamp: ts)
             }
             return event   // never consume
         }
@@ -46,24 +45,35 @@ final class PushToTalkMonitor {
         gesture.reset()
     }
 
-    private func process(type: NSEvent.EventType, keyCode: UInt16, hasControl: Bool, timestamp: Double) {
+    private func process(type: NSEvent.EventType, keyCode: UInt16, flagsRaw: UInt, timestamp: Double) {
         guard isEnabled(), eligibleContext() else { feed(.focusLost); return }
+        let modifier = activeModifier()
         switch type {
         case .flagsChanged:
-            if keyCode == Self.leftControl || keyCode == Self.rightControl {
-                if hasControl {
-                    if let prev = controlKeyCode, prev != keyCode { feed(.focusLost) }  // switched hands: reset
-                    controlKeyCode = keyCode
+            if modifier.keyCodes.contains(keyCode) {
+                let isDown = (flagsRaw & Self.flagMask(modifier)) != 0
+                if isDown {
+                    if let prev = pressedKeyCode, prev != keyCode { feed(.focusLost) }  // switched hands: reset
+                    pressedKeyCode = keyCode
                     feed(.controlDown(timestamp))
                 } else {
-                    controlKeyCode = nil
+                    pressedKeyCode = nil
                     feed(.controlUp(timestamp))
                 }
             } else {
-                feed(.otherInput)   // another modifier mid-gesture
+                feed(.otherInput)   // a different modifier changed mid-gesture
             }
         default:
             feed(.otherInput)       // any key or click
+        }
+    }
+
+    private static func flagMask(_ modifier: PushToTalkModifier) -> UInt {
+        switch modifier {
+        case .control: return NSEvent.ModifierFlags.control.rawValue
+        case .option: return NSEvent.ModifierFlags.option.rawValue
+        case .command: return NSEvent.ModifierFlags.command.rawValue
+        case .shift: return NSEvent.ModifierFlags.shift.rawValue
         }
     }
 
