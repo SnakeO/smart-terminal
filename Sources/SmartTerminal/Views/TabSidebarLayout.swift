@@ -506,8 +506,8 @@ private struct SessionList: View {
                   let ids = rows.compactMap(\.tabID)
                   guard !ids.isEmpty else { return }
                   let i = window?.activeTabID.flatMap { ids.firstIndex(of: $0) } ?? (dir > 0 ? -1 : 0)
-                  // Clamp at the ends — scrolling past the first/last session stays put, no wrap.
-                  model.select(ids[min(ids.count - 1, max(0, i + dir))])
+                  let n = ids.count
+                  model.select(ids[((i + dir) % n + n) % n])
               })
               .onChange(of: window?.activeTabID) { _, id in
                   if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id.uuidString, anchor: .center) } }
