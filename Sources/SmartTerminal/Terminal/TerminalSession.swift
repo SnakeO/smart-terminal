@@ -40,41 +40,6 @@ final class SmartTerminalView: LocalProcessTerminalView {
 
     private func syncMouseReporting() { allowMouseReporting = !selectionActive }
 
-    /// Scroll-wheel shortcuts over the terminal, driven by a local monitor because SwiftTerm's own
-    /// scrollWheel is `public`, not `open`, so it can't be overridden:
-    /// - ⌘ + scroll: several times faster.
-    /// - ⌘⌥ + scroll: jump to the top/bottom of the scrollback (shell output). Over a program that
-    ///   tracks the mouse — a TUI like Claude Code — there's no terminal scrollback to jump to, so
-    ///   that combo is left to the program.
-    private var scrollMonitor: Any?
-
-    private func installScrollMonitor() {
-        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor); self.scrollMonitor = nil }
-        guard window != nil else { return }
-        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            let winNum = event.windowNumber, loc = event.locationInWindow, deltaY = event.scrollingDeltaY
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.window?.windowNumber == winNum, mods.contains(.command),
-                      self.convert(self.bounds, to: nil).contains(loc) else { return false }
-                if mods.contains(.option) {
-                    // Jump to the scrollback edge — only when the terminal owns the scrollback.
-                    let reportsMouse = self.allowMouseReporting && (self.terminal?.mouseMode ?? .off) != .off
-                    guard !reportsMouse, deltaY != 0 else { return false }
-                    if deltaY > 0 { self.scrollUp(lines: 1_000_000) } else { self.scrollDown(lines: 1_000_000) }
-                    return true
-                }
-                // ⌘ alone: run SwiftTerm's own scroll with the sensitivity turned up.
-                let saved = self.scrollSensitivity
-                self.scrollSensitivity = saved * 4
-                self.scrollWheel(with: event)
-                self.scrollSensitivity = saved
-                return true
-            }
-            return handled ? nil : event
-        }
-    }
-
     override func bell(source: Terminal) {
         onBell?()
     }
@@ -85,7 +50,6 @@ final class SmartTerminalView: LocalProcessTerminalView {
         super.viewDidMoveToWindow()
         let bg = nativeBackgroundColor
         nativeBackgroundColor = bg
-        installScrollMonitor() // (re)installs while hosted, tears down when the tab is hidden
         onWindowChange?()
     }
 
