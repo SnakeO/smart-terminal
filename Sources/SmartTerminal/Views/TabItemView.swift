@@ -46,7 +46,7 @@ struct TabItemView: View {
         .padding(.horizontal, 8)
         .frame(width: width, height: StripMetrics.height - 8)
         .background(background)
-        .attentionGlow(needsAttention && !isActive)
+        .attentionGlow(needsAttention)
         .overlay(alignment: .bottom) {
             if let group {
                 // Group membership stripe, like Chrome's underline.
@@ -340,15 +340,12 @@ struct AttentionGlow: ViewModifier {
     func body(content: Content) -> some View {
         let lit = active && (reduceMotion || on)
         content
-            // Just the border pulses — a stroke on the rounded tile shape, fading in and out.
-            // (A plain .shadow cast from the rectangular bounds, showing as hard corner blocks.)
             .overlay {
-                if active {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(color.opacity(lit ? 0.95 : 0.28), lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(color.opacity(active ? (lit ? 0.16 : 0.02) : 0))
+                    .allowsHitTesting(false)
             }
+            .shadow(color: color.opacity(active ? (lit ? 0.75 : 0.12) : 0), radius: active ? (lit ? 8 : 2) : 0)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: on)
             .onAppear { on = active && !reduceMotion }
             .onChange(of: active) { _, a in on = a && !reduceMotion }

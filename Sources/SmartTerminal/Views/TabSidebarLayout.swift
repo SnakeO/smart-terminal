@@ -610,7 +610,7 @@ private struct SessionRow: View {
         .background {
             TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering, cornerRadius: 8)
         }
-        .attentionGlow(needsAttention && !isActive, cornerRadius: 8)
+        .attentionGlow(needsAttention, cornerRadius: 8)
         .foregroundStyle(contentColor)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
