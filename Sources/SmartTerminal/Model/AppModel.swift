@@ -350,7 +350,6 @@ final class AppModel {
     func select(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.select(tabID) }
-        AttentionSoundPlayer.shared.stop(for: tabID)   // clicking the tile silences its alert at once
         if attention.contains(tabID) {
             markSeenAfterDwell(tabID)   // a needs-you tile is only "seen" after a ~1s dwell
         } else {
@@ -804,7 +803,7 @@ final class AppModel {
         attention.insert(tabID)
         updateBadge()
         NSApp.requestUserAttention(.informationalRequest)
-        AttentionSoundPlayer.shared.start(for: tabID)
+        AttentionSound.play()
     }
 
     func markActivity(_ tabID: UUID) {
@@ -833,7 +832,6 @@ final class AppModel {
 
     func clearIndicators(_ tabID: UUID, reason: String = "select") {
         attentionDwell[tabID]?.cancel(); attentionDwell[tabID] = nil
-        AttentionSoundPlayer.shared.stop(for: tabID)
         if attention.contains(tabID) {
             attention.remove(tabID); updateBadge()
             DebugLog.write("clear attention \(tabID.uuidString.prefix(4)) (\(reason))")
