@@ -183,9 +183,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var voicePane: some View {
-        let ptt = voiceStore.settings.pushToTalkModifier.symbol
         SettingsGroup("Voice dictation") {
-            SettingsRow("Dictate to agents", "Hold \(ptt)\(ptt) (tap the shortcut key twice, keep the second held) to talk; release to send. Your speech becomes a message routed to the session you named.") {
+            SettingsRow("Dictate to agents", "Hold \u{2303}\u{2303} (press Control twice, keep the second held) to talk; release to send. Your speech becomes a message routed to the session you named.") {
                 Toggle("", isOn: Binding(
                     get: { voiceStore.settings.enabled },
                     set: { on in
@@ -200,14 +199,6 @@ struct SettingsView: View {
                         }
                     }))
                     .labelsHidden().toggleStyle(.switch)
-            }
-            Divider().padding(.leading, 12)
-            SettingsRow("Shortcut key", "Which modifier to double-tap-and-hold. Pick one you don't hold often, so it won't trigger by accident.") {
-                Picker("", selection: voiceBinding(\.pushToTalkModifier)) {
-                    ForEach(PushToTalkModifier.allCases, id: \.self) { m in
-                        Text("\(m.symbol)  \(m.title)").tag(m)
-                    }
-                }.labelsHidden().frame(maxWidth: 160)
             }
             if !(voicePermissions.speech && voicePermissions.mic) {
                 Divider().padding(.leading, 12)
