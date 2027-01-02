@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var themeStore = StatusThemeStore.shared
     @State private var colorStore = ColorSetStore.shared
     @State private var shortcutStore = ShortcutStore.shared
-    @AppStorage(ScrollSwitchKey.defaultsKey) private var scrollKeyRaw = ScrollSwitchKey.option.rawValue
     @State private var shortcutRecorder = ShortcutRecorderController()
 
     var body: some View {
@@ -109,7 +108,6 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
         }
-        IndicatorSettings()
     }
 
     @ViewBuilder private var sessionsPane: some View {
@@ -162,15 +160,6 @@ struct SettingsView: View {
             ShortcutRow("Jump to tabs 11\u{2013}20", ["\u{2318}\u{2303}", "1\u{2013}0"])
             Divider().padding(.leading, 12)
             ShortcutRow("Select a group", ["\u{2318}", "1\u{2013}9"])
-            Divider().padding(.leading, 12)
-            SettingsRow("Scroll to switch session", "Which modifier + scroll-wheel moves between sessions in the sidebar list") {
-                Picker("", selection: Binding(
-                    get: { ScrollSwitchKey(rawValue: scrollKeyRaw) ?? .option },
-                    set: { scrollKeyRaw = $0.rawValue })) {
-                    ForEach(ScrollSwitchKey.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden().frame(maxWidth: 190)
-            }
         }
         SettingsGroup("Shortcuts") {
             ShortcutRow("New tab", ["\u{2318}", "T"])

@@ -46,9 +46,7 @@ struct TabItemView: View {
         .padding(.horizontal, 8)
         .frame(width: width, height: StripMetrics.height - 8)
         .background(background)
-        .attention(IndicatorStore.shared.attention, color: tab.effectiveColor(in: group)?.color ?? .orange,
-                   active: needsAttention && !isActive, cornerRadius: 7)
-        .selectionLift(IndicatorStore.shared.selection, isActive)
+        .attentionGlow(needsAttention && !isActive)
         .overlay(alignment: .bottom) {
             if let group {
                 // Group membership stripe, like Chrome's underline.
@@ -109,7 +107,7 @@ struct TabItemView: View {
         // attached. Inactive: a dull tint, no glow. Untinted tabs fall back to neutral grey.
         TabSelectionBackground(
             tint: tab.effectiveColor(in: group)?.color ?? .gray,
-            isActive: isActive, hovering: hovering, selection: IndicatorStore.shared.selection, cornerRadius: 7,
+            isActive: isActive, hovering: hovering, cornerRadius: 7,
             base: isActive ? Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)) : nil)
     }
 
