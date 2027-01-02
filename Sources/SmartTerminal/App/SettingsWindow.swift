@@ -174,20 +174,11 @@ struct SettingsView: View {
 
     @ViewBuilder private var privacyPane: some View {
         SettingsGroup("Lock") {
-            SettingsRow("App lock", "The terminals hide behind a lock until you unlock — Touch ID (login password as fallback), or a YubiKey if you use one. The unlock dialog opens on its own.") {
+            SettingsRow("App lock", "At launch and when the Mac's screen locks, the terminals hide behind a lock until you unlock — Touch ID (login password as fallback), or a YubiKey if you use one. The unlock dialog opens on its own.") {
                 EmptyView()
             }
-            Divider().padding(.leading, 12)
-            SettingsRow("Lock automatically", "Lock at launch and when the screen locks or the Mac sleeps. Off, it only locks from the Lock command (\u{21E7}\u{2318}L).") {
-                if AppLock.shared.enabled {
-                    Toggle("", isOn: Binding(get: { AppLock.autoLocks }, set: { AppLock.autoLocks = $0 }))
-                        .labelsHidden().toggleStyle(.switch)
-                } else {
-                    Text("Unavailable").font(.callout).foregroundStyle(.secondary)
-                }
-            }
         }
-        infoNote("The lock is only on the installed app. Shells, tmux and agents keep running behind it; nothing of them shows and no keystroke reaches them.")
+        infoNote("The lock is on for the installed app. Shells, tmux and agents keep running behind it; nothing of them shows and no keystroke reaches them.")
     }
 
     // MARK: helpers
