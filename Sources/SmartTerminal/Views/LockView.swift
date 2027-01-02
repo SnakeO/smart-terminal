@@ -30,7 +30,7 @@ struct LockView: View {
                 .foregroundStyle(amber)
             VStack(spacing: 6) {
                 Text("Smart Terminal is locked").font(.title2.weight(.bold))
-                Text(lock.hasSecurityKey ? "Touch your YubiKey, or use Touch ID." : "Unlock with your fingerprint or password.")
+                Text(lock.hasSecurityKey ? "Touch your YubiKey, or use Touch ID." : "Use Touch ID or your password.")
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
@@ -44,11 +44,10 @@ struct LockView: View {
                     .keyboardShortcut(.defaultAction)
                 }
                 Button { lock.unlockWithBiometrics() } label: {
-                    Label("Unlock", systemImage: "lock.open.fill").frame(minWidth: 110)
+                    Label("Touch ID", systemImage: "touchid").frame(minWidth: 110)
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.glass)
-                .keyboardShortcut(lock.hasSecurityKey ? nil : .defaultAction)
             }
             .controlSize(.large)
             .disabled(lock.busy)
@@ -61,8 +60,7 @@ struct LockView: View {
         .background(Color(red: 0x16 / 255, green: 0x28 / 255, blue: 0x3b / 255))
         .contentShape(Rectangle())   // swallows clicks meant for what's behind
         .environment(\.colorScheme, .dark)
-        .onAppear { lock.lockViewAppeared() }
-        // The key, or Touch ID without one, is asked on its own only at launch and
-        // after the Mac's screen unlocks (AppLock); here it takes the button or Return.
+        // The key is asked on its own only at launch and after the Mac's screen
+        // unlocks (AppLock); here it takes the button or Return.
     }
 }
