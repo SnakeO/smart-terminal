@@ -65,10 +65,6 @@ final class WindowMirrorPlugin {
         }
         let s = socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { scheduleRetry(); return }
-        // Without SO_NOSIGPIPE, a write() after Window Mirror has gone raises SIGPIPE and kills the
-        // whole app with no crash report. Make write() fail with EPIPE instead so send() just drops.
-        var noSigPipe: Int32 = 1
-        setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         let connected = withUnsafePointer(to: &addr) { ap in
             ap.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 Darwin.connect(s, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0
@@ -94,22 +90,14 @@ final class WindowMirrorPlugin {
     }
 
     private func startReading() {
-        // The source fires on ioQueue, NOT the main actor. Two things are needed to survive that:
-        // (1) the handler MUST be @Sendable. startReading() is in a @MainActor class, so an
-        //     ordinary closure literal here is inferred main-actor-isolated, and the Swift 6
-        //     runtime asserts that isolation on ENTRY to the handler — before its first line —
-        //     which traps (SIGTRAP in dispatch_assert_queue) because it runs on ioQueue. @Sendable
-        //     makes the handler non-isolated so no entry check happens. (Capturing fd is not
-        //     enough on its own: the trap fires before any line of the body runs.)
-        // (2) never touch @MainActor self synchronously here — hop to main for received/dropAndRetry.
-        let readFD = fd
-        let src = DispatchSource.makeReadSource(fileDescriptor: readFD, queue: ioQueue)
-        src.setEventHandler { @Sendable [weak self] in
+        let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: ioQueue)
+        src.setEventHandler { [weak self] in
+            guard let self else { return }
             var chunk = [UInt8](repeating: 0, count: 4096)
-            let n = read(readFD, &chunk, chunk.count)
-            if n <= 0 { DispatchQueue.main.async { self?.dropAndRetry() }; return }
+            let n = read(self.fd, &chunk, chunk.count)
+            if n <= 0 { DispatchQueue.main.async { self.dropAndRetry() }; return }
             let data = Data(chunk[0..<n])
-            DispatchQueue.main.async { self?.received(data) }
+            DispatchQueue.main.async { self.received(data) }
         }
         readSource = src
         src.resume()
