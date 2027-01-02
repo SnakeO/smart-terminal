@@ -474,7 +474,6 @@ private struct SessionList: View {
     var body: some View {
         let window = model.window(windowID)
         let rows = model.rows(in: category, window: windowID)
-        let marker = GroupMarkerStore.shared.style
         // A plain stack, not a List: List's own click handling fought the rows'
         // drag and hover handlers, so a click only selected when it landed just right.
         VStack(spacing: 0) {
@@ -483,13 +482,17 @@ private struct SessionList: View {
               ScrollView {
                 // A little space between the card-style rows, so no hairline is needed.
                 LazyVStack(spacing: 5) {
-                    if category == .all, marker.groupsRows {
-                        ForEach(groupSections()) { sec in
-                            groupSection(sec, boxed: marker == .box)
-                        }
-                    } else {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { _, row in
-                            rowView(row, showBar: category == .all && marker == .bar)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { _, row in
+                        switch row {
+                        case .tab(let tab):
+                            SessionRow(windowID: windowID, tab: tab,
+                                       group: tab.groupID.flatMap { window?.group($0) },
+                                       showsGroupBar: category == .all,
+                                       isActive: window?.activeTabID == tab.id, model: model)
+                        case .unopened(let session):
+                            UnopenedRow(windowID: windowID, session: session,
+                                        group: category == .all ? model.shared.group(of: session.name).flatMap(model.group) : nil,
+                                        model: model)
                         }
                     }
                     if category == .ungrouped, model.host.unreachable {
@@ -518,65 +521,6 @@ private struct SessionList: View {
         .background { if let palette { palette.list.ignoresSafeArea() } }
         // Up under the transparent title bar, so the header sits level with the traffic lights.
         .ignoresSafeArea(.container, edges: .top)
-    }
-
-    // MARK: - Grouped layout (Group headers / Bordered group markers)
-
-    private struct GroupSection: Identifiable {
-        let id: String
-        let group: TabGroup?
-        let title: String
-        let rows: [AppModel.SessionListRow]
-    }
-
-    /// Splits the All Sessions list into one section per group (plus Ungrouped), in the sidebar's
-    /// order, dropping empty ones.
-    private func groupSections() -> [GroupSection] {
-        var out: [GroupSection] = []
-        for g in model.displayedGroups(in: windowID) {
-            let rows = model.rows(in: .group(g.id), window: windowID)
-            if !rows.isEmpty { out.append(GroupSection(id: g.id.uuidString, group: g, title: g.name, rows: rows)) }
-        }
-        let ungrouped = model.rows(in: .ungrouped, window: windowID)
-        if !ungrouped.isEmpty { out.append(GroupSection(id: "ungrouped", group: nil, title: "Ungrouped", rows: ungrouped)) }
-        return out
-    }
-
-    @ViewBuilder private func rowView(_ row: AppModel.SessionListRow, showBar: Bool) -> some View {
-        let window = model.window(windowID)
-        switch row {
-        case .tab(let tab):
-            SessionRow(windowID: windowID, tab: tab,
-                       group: tab.groupID.flatMap { window?.group($0) },
-                       showsGroupBar: showBar,
-                       isActive: window?.activeTabID == tab.id, model: model)
-        case .unopened(let session):
-            UnopenedRow(windowID: windowID, session: session,
-                        group: category == .all ? model.shared.group(of: session.name).flatMap(model.group) : nil,
-                        model: model)
-        }
-    }
-
-    private func sectionHeader(_ sec: GroupSection) -> some View {
-        HStack(spacing: 8) {
-            Circle().fill(sec.group?.color.color ?? Color.gray).frame(width: 9, height: 9)
-            Text(sec.title.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Text("\(sec.rows.count)").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 2)
-    }
-
-    @ViewBuilder private func groupSection(_ sec: GroupSection, boxed: Bool) -> some View {
-        let tint = sec.group?.color.color ?? Color.gray
-        VStack(alignment: .leading, spacing: 5) {
-            sectionHeader(sec)
-            ForEach(sec.rows) { rowView($0, showBar: false) }
-        }
-        .padding(boxed ? 7 : 0)
-        .background { if boxed { RoundedRectangle(cornerRadius: 13).fill(tint.opacity(0.05)) } }
-        .overlay { if boxed { RoundedRectangle(cornerRadius: 13).strokeBorder(tint.opacity(0.35), lineWidth: 1) } }
-        .padding(.bottom, boxed ? 6 : 10)
     }
 
     /// Mail's list header: big title, a count below it, and grouped glass buttons.

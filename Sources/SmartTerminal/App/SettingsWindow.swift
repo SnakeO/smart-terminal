@@ -110,7 +110,6 @@ struct SettingsView: View {
             }
         }
         IndicatorSettings()
-        GroupMarkerSettings()
         TileFieldSettings()
     }
 
