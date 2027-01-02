@@ -130,18 +130,15 @@ public enum AgentMCPSetup {
 
     /// Registers the Antigravity statusLine command (real-time, per-tab observation) in
     /// `~/.gemini/antigravity-cli/settings.json`, preserving other settings and backing up.
-    /// When `replaceExisting` is true (manual setup) an existing statusLine is replaced and kept in
-    /// the `.bak`; when false (automatic setup) a statusLine that isn't ours is left untouched, so
-    /// we never clobber one the user set themselves.
-    public static func applyAgyStatusLine(mcpBinaryPath: String, home: String, replaceExisting: Bool = true,
+    /// Replaces any existing statusLine (kept in the `.bak`).
+    public static func applyAgyStatusLine(mcpBinaryPath: String, home: String,
                                           fileManager fm: FileManager = .default) throws -> ApplyResult {
         let path = agySettingsPath(home: home)
         let existing = fm.contents(atPath: path)
         var root = (existing.flatMap { try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] ?? [:]
         let command = agyStatusLineCommand(mcpBinaryPath: mcpBinaryPath)
-        if let sl = root["statusLine"] as? [String: Any] {
-            if sl["command"] as? String == command { return .alreadyPresent(path: path) }
-            if !replaceExisting { return .alreadyPresent(path: path) }  // leave a user's own statusLine alone
+        if let sl = root["statusLine"] as? [String: Any], sl["command"] as? String == command {
+            return .alreadyPresent(path: path)
         }
         root["statusLine"] = ["type": "command", "command": command]
         let data = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])

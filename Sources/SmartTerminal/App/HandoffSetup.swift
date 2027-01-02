@@ -20,18 +20,6 @@ enum HandoffSetup {
         providers.map { ($0, install($0)) }
     }
 
-    /// Silently registers agy's hand-off (MCP server + statusLine) at launch, so the real-time
-    /// per-tab status helper runs without the user opening the menu. Idempotent and
-    /// non-destructive: the MCP merge only adds our server, and the statusLine is set only when
-    /// absent or already ours (a statusLine the user set is left alone). Errors are ignored — the
-    /// manual "Set Up Agent Command Hand-Off…" stays the explicit, user-facing path.
-    nonisolated static func autoInstallAgy() {
-        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/smart-terminal-mcp").path
-        let h = FileManager.default.homeDirectoryForCurrentUser.path
-        _ = try? AgentMCPSetup.apply(for: .agy, mcpBinaryPath: mcp, home: h)
-        _ = try? AgentMCPSetup.applyAgyStatusLine(mcpBinaryPath: mcp, home: h, replaceExisting: false)
-    }
-
     static func install(_ id: AgentProviderID) -> String {
         let name = AgentProviderCatalog.provider(for: id)?.displayName ?? id.rawValue
         var result: String
