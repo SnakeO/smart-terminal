@@ -569,11 +569,6 @@ private struct SessionRow: View {
     private var contentColor: Color { isActive ? (effectiveColor?.onColor ?? .primary) : .primary }
     private var secondaryStyle: AnyShapeStyle { isActive ? AnyShapeStyle(contentColor.opacity(0.72)) : AnyShapeStyle(.secondary) }
     private var tertiaryStyle: AnyShapeStyle { isActive ? AnyShapeStyle(contentColor.opacity(0.55)) : AnyShapeStyle(.tertiary) }
-    /// An agent on this tab is waiting on the person (needs an answer, or finished and unseen).
-    private var needsAttention: Bool {
-        if let agent { return agent.status == .waiting || model.attention.contains(tab.id) }
-        return model.attention.contains(tab.id)
-    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -610,7 +605,6 @@ private struct SessionRow: View {
         .background {
             TabSelectionBackground(tint: effectiveColor?.color ?? .gray, isActive: isActive, hovering: hovering, cornerRadius: 8)
         }
-        .attentionGlow(needsAttention, cornerRadius: 8)
         .foregroundStyle(contentColor)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
