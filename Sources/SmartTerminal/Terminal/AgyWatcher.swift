@@ -55,9 +55,7 @@ final class AgyWatcher {
         let path = ShellIntegration.supportDir.appendingPathComponent("agy-status/\(tabID.uuidString).json")
         guard let data = try? Data(contentsOf: path), let st = AgyStatus.parse(data) else { return nil }
         let title = st.title ?? cwd.map { ($0 as NSString).lastPathComponent }
-        // The agy conversation title is the tab's auto title (it flows through agent.title ->
-        // autoTitle). It must NOT be pushed as a rename (customTitle), or it clobbers a name the
-        // user gave the tab in the app.
+        if let t = title, t != lastTitle { lastTitle = t; onRename?(t) }
         var snap = AgentSnapshot(status: st.status, title: title, sessionID: st.conversationID)
         snap.providerID = .agy
         snap.cwd = st.cwd ?? cwd
@@ -77,6 +75,7 @@ final class AgyWatcher {
         convID = found.convID
         let row = found.row
         let title = row.displayTitle ?? cwd.map { ($0 as NSString).lastPathComponent }
+        if let t = title, t != lastTitle { lastTitle = t; onRename?(t) }
         var snap = AgentSnapshot(status: row.agentStatus, title: title, sessionID: found.convID)
         snap.providerID = .agy
         snap.cwd = cwd

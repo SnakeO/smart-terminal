@@ -120,22 +120,6 @@ public struct AntigravityProvider: AgentProviderSpec {
     public func parseTitle(_ raw: String) -> (status: AgentStatus, title: String)? { nil }
 
     public func resumeCommand(for ref: AgentSessionRef) -> String? {
-        var args = ref.arguments
-        let program = args.isEmpty ? "agy" : args.removeFirst()
-        // Keep the user's original flags (e.g. --dangerously-skip-permissions); only drop the
-        // conversation selector, which we re-add with the session's id.
-        var kept: [String] = []
-        var i = 0
-        while i < args.count {
-            let a = args[i]
-            if a == "--conversation" {
-                if i + 1 < args.count, !args[i + 1].hasPrefix("-") { i += 1 } // also skip its value
-            } else if !a.hasPrefix("--conversation=") {
-                kept.append(a)
-            }
-            i += 1
-        }
-        let pieces = [program] + kept + ["--conversation", ref.sessionID]
-        return pieces.map(AgentSessionRef.shellQuote).joined(separator: " ")
+        "agy --conversation " + AgentSessionRef.shellQuote(ref.sessionID)
     }
 }
