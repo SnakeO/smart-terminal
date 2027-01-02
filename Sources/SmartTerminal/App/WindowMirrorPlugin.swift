@@ -181,12 +181,10 @@ final class WindowMirrorPlugin {
         return out
     }
 
-    /// The agents Window Mirror can't see on its own: oh-my-pi and Antigravity. It tracks
-    /// Claude and Codex itself (and de-dupes by tty if we sent them too).
-    private static let ownAgentKinds: Set<String> = ["claude", "codex"]
+    /// The non-Claude agents (omp, Codex, Antigravity). Window Mirror tracks Claude itself.
     private func currentAgents(_ model: AppModel) -> [[String: Any]] {
         var out: [[String: Any]] = []
-        for (tabID, snap) in model.agents where !Self.ownAgentKinds.contains(snap.providerID.rawValue) {
+        for (tabID, snap) in model.agents where snap.providerID.rawValue != "claude" {
             guard model.windowID(containingTab: tabID) != nil else { continue } // only tabs we also report as places
             var agent: [String: Any] = ["id": tabID.uuidString,
                                         "kind": snap.providerID.rawValue,
