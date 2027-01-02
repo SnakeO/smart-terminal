@@ -39,16 +39,7 @@ public struct RenameTracker: Sendable {
 
 extension ClaudeSessionRecord {
     /// The name given with `/rename` (or `--name`), not one Claude made up.
-    ///
-    /// Branching a session gives the branch an auto-derived "… (Branch)" name and records it with
-    /// nameSource "user", which it isn't: no one typed it. Treating it as a rename would overwrite
-    /// a name the tab already has (the real bug this guards). So a "… (Branch)" name is never taken
-    /// as user-given — a deliberate `/rename` to that exact suffix is not worth the clobber.
-    var userGivenName: String? {
-        guard nameSource == "user", let name = meaningfulName, !name.isEmpty else { return nil }
-        if name.hasSuffix(" (Branch)") { return nil }
-        return name
-    }
+    var userGivenName: String? { nameSource == "user" ? meaningfulName.flatMap { $0.isEmpty ? nil : $0 } : nil }
 
     /// A resumed session gets its old name back within milliseconds of starting.
     var nameCameWithStart: Bool {
