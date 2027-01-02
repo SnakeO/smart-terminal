@@ -2,13 +2,14 @@ import Foundation
 import SQLite3
 import SmartTerminalCore
 
-/// Observes a Google Antigravity (`agy`) session in a tab. Prefers the real-time per-tab record
-/// written by the statusLine helper (`smart-terminal-mcp --agy-status`), which stamps
-/// SMART_TERMINAL_TAB → conversation and carries token/context usage. Without it, falls back to
-/// `conversation_summaries.db`, bound by the `--conversation` id the process was launched with
-/// (not by folder, so several agy conversations in one folder don't collide). The DB is read off
-/// the main thread, read-only so WAL writes are visible, with an `immutable` fallback. While the
-/// process is detected the watcher never reports nil, so a running session is never shown as ended.
+/// Observes a Google Antigravity (`agy`) session in a tab. Binds to a conversation by
+/// matching the tab's cwd against `conversation_summaries.workspace_uris`, then reads
+/// status/title from that table. The DB is read read-only/immutable off the main thread.
+///
+/// First-cut limits: immutable reads skip the WAL, so status can lag until Antigravity
+/// checkpoints; token/context usage isn't in this table, so none is shown; two agy
+/// conversations in one folder can't be told apart. The planned refinement is a bundled
+/// title-callback helper that stamps SMART_TERMINAL_TAB → conversation_id per tab.
 @MainActor
 final class AgyWatcher {
     var onRename: ((String) -> Void)?
@@ -16,6 +17,7 @@ final class AgyWatcher {
     private(set) var arguments: [String] = []
     private var convID: String?
     private var cached: AgentSnapshot?
+    private var lastTitle: String?
     private var lastWork = Date.distantPast
     private var working = false
 
@@ -29,11 +31,11 @@ final class AgyWatcher {
         return base.appendingPathComponent("conversation_summaries.db").path
     }
 
-    func reset() { pid = 0; arguments = []; convID = nil; cached = nil; working = false }
+    func reset() { pid = 0; arguments = []; convID = nil; cached = nil; lastTitle = nil; working = false }
 
     func update(pid: pid_t, info: AgentProcessInfo, tabID: UUID) -> AgentSnapshot? {
         if pid != self.pid {
-            self.pid = pid; arguments = info.arguments; cached = nil
+            self.pid = pid; arguments = info.arguments; cached = nil; lastTitle = nil
             // Bind by the exact conversation the process was launched with — cwd matching can't
             // tell apart several agy conversations open in one folder, and may miss them all.
             convID = Self.conversationID(from: info.arguments)
@@ -56,12 +58,8 @@ final class AgyWatcher {
         return cached ?? runningFallback(info: info)
     }
 
-    /// A minimal "the process is alive" snapshot, used when neither the helper nor the DB has told
-    /// us anything yet. Status is `.idle`, not `.busy`: we know the session exists, not that it is
-    /// working, and claiming work would spin a "Working" glyph forever and fire a false "finished"
-    /// notification once a real idle row appears.
     private func runningFallback(info: AgentProcessInfo) -> AgentSnapshot {
-        var snap = AgentSnapshot(status: .idle, title: info.cwd.map { ($0 as NSString).lastPathComponent }, sessionID: convID)
+        var snap = AgentSnapshot(status: .busy, title: info.cwd.map { ($0 as NSString).lastPathComponent }, sessionID: convID)
         snap.providerID = .agy
         snap.cwd = info.cwd
         return snap
@@ -125,11 +123,7 @@ final class AgyWatcher {
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 50)
 
-        if let convID {
-            // Bound to an explicit conversation: return its row or nothing. Never fall back to
-            // folder matching, which could bind to a different conversation in the same folder.
-            return queryByID(db, convID).map { (convID, $0) }
-        }
+        if let convID, let row = queryByID(db, convID) { return (convID, row) }
         guard let cwd else { return nil }
         return scanByCwd(db, cwd: cwd)
     }
