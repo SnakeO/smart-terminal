@@ -16,10 +16,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.windows = self
         model.notifier = Notifier(model: model)
         NSApp.mainMenu = MainMenu.build(target: self)
-        // Rebuild the menu when a tab-navigation shortcut is rebound, so key equivalents follow.
-        NotificationCenter.default.addObserver(forName: ShortcutStore.didChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { if let self { NSApp.mainMenu = MainMenu.build(target: self) } }
-        }
         model.restoreOrCreate()
         // Optionally bring every saved session back up front, not just as tabs are opened — a
         // few at a time so a big restore doesn't start every shell and agent in one burst.
@@ -334,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     @objc func selectTabByNumber(_ sender: NSMenuItem) {
         guard let id = keyWindowID else { return }
         var ok = false
-        model.update(id) { ok = $0.selectAbsolute(sender.tag) }
+        model.update(id) { ok = $0.selectNumberInGroup(sender.tag) }
         if ok { clearActive() } else { NSSound.beep() }
     }
 

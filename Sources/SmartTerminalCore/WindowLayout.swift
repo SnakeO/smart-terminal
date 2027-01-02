@@ -157,16 +157,6 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
         return true
     }
 
-    /// Selects the nth visible tab directly, 1-based across the whole window (list order),
-    /// no "last" shortcut: ⌥⌘1…⌥⌘0 → 1…10, ⌃⌘1…⌃⌘0 → 11…20. False when there's no such tab.
-    @discardableResult
-    public mutating func selectAbsolute(_ index: Int) -> Bool {
-        let visible = visibleTabs
-        guard index >= 1, index <= visible.count else { return false }
-        select(visible[index - 1].id)
-        return true
-    }
-
     /// ⌥⌘1…⌥⌘8 pick the nth tab of the active tab's group (or of the ungrouped tabs),
     /// ⌥⌘9 the last. Collapsed or not: picking one expands its group. False when there's none.
     @discardableResult

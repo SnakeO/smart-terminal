@@ -10,8 +10,6 @@ struct SettingsView: View {
     @State private var profiles: [TerminalProfile] = []
     @State private var themeStore = StatusThemeStore.shared
     @State private var colorStore = ColorSetStore.shared
-    @State private var shortcutStore = ShortcutStore.shared
-    @State private var shortcutRecorder = ShortcutRecorderController()
 
     var body: some View {
         let _ = model.profileRevision
@@ -149,17 +147,6 @@ struct SettingsView: View {
             SettingsRow("Word keys", "\u{2325}\u{232B} deletes the previous word; \u{2325}\u{2190} / \u{2325}\u{2192} jump by word — always on, whatever the Option-as-Meta setting") {
                 Text("On").font(.callout).foregroundStyle(.secondary)
             }
-        }
-        SettingsGroup("Move between tabs") {
-            ShortcutRecorderRow(action: .nextTab, recorder: shortcutRecorder)
-            Divider().padding(.leading, 12)
-            ShortcutRecorderRow(action: .previousTab, recorder: shortcutRecorder)
-            Divider().padding(.leading, 12)
-            ShortcutRow("Jump to a tab", ["\u{2318}\u{2325}", "1\u{2013}0"])
-            Divider().padding(.leading, 12)
-            ShortcutRow("Jump to tabs 11\u{2013}20", ["\u{2318}\u{2303}", "1\u{2013}0"])
-            Divider().padding(.leading, 12)
-            ShortcutRow("Select a group", ["\u{2318}", "1\u{2013}9"])
         }
         SettingsGroup("Shortcuts") {
             ShortcutRow("New tab", ["\u{2318}", "T"])

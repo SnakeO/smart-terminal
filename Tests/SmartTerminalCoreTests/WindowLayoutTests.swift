@@ -43,14 +43,6 @@ func render(_ w: WindowLayout) -> String {
 }
 
 @Suite struct WindowLayoutTests {
-    @Test func selectAbsolutePicksNthVisibleTabDirectly() {
-        var (w, ids, _) = make("a b c d")
-        var ok = w.selectAbsolute(1); #expect(ok); #expect(w.activeTabID == ids["a"])
-        ok = w.selectAbsolute(4); #expect(ok); #expect(w.activeTabID == ids["d"]) // absolute, no "last" shortcut
-        ok = w.selectAbsolute(5); #expect(!ok); #expect(w.activeTabID == ids["d"]) // out of range: unchanged
-        ok = w.selectAbsolute(0); #expect(!ok)
-    }
-
     @Test func specRoundTrip() {
         let (w, _, _) = make("a b [G: c d] e")
         #expect(render(w) == "a b [G: c d] e")

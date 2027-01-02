@@ -1,5 +1,4 @@
 import AppKit
-import SmartTerminalCore
 
 @MainActor
 enum MainMenu {
@@ -14,12 +13,6 @@ enum MainMenu {
             i.target = t
             i.tag = tag
             return i
-        }
-
-        // A menu item whose key equivalent follows the user's rebindable shortcut.
-        func shortcutItem(_ title: String, _ action: Selector?, _ s: ShortcutAction) -> NSMenuItem {
-            let c = ShortcutStore.shared.combo(s)
-            return item(title, action, c.key, NSEvent.ModifierFlags(rawValue: c.modifiers))
         }
 
         func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
@@ -111,27 +104,22 @@ enum MainMenu {
             item("Back", #selector(AppDelegate.tabHistoryBack(_:)), left, [.command, .control]),
             item("Forward", #selector(AppDelegate.tabHistoryForward(_:)), right, [.command, .control]),
             .separator(),
-            shortcutItem("Show Next Tab", #selector(AppDelegate.selectNextTab(_:)), .nextTab),
-            shortcutItem("Show Previous Tab", #selector(AppDelegate.selectPreviousTab(_:)), .previousTab),
+            item("Show Next Tab", #selector(AppDelegate.selectNextTab(_:)), "]", [.command, .shift]),
+            item("Show Previous Tab", #selector(AppDelegate.selectPreviousTab(_:)), "[", [.command, .shift]),
             item("Show Next Tab", #selector(AppDelegate.selectNextTab(_:)), "\t", .control).hiddenAlternate(),
             item("Show Previous Tab", #selector(AppDelegate.selectPreviousTab(_:)), "\t", [.control, .shift]).hiddenAlternate(),
             .separator(),
         ]
-        // ⌘ picks the group; ⌥⌘1…0 pick a tab by position (1–10), ⌃⌘1…0 tabs 11–20.
-        // (Not ⇧⌘: macOS keeps ⇧⌘3/4/5 for screenshots.)
+        // ⌘ picks the group, ⌥⌘ the tab within the current group. (Not ⇧⌘: macOS
+        // keeps ⇧⌘3/4/5 for screenshots.)
         for n in 1...9 {
             tabItems.append(item(n == 9 ? "Show Last Group" : "Show Group \(n)",
                                  #selector(AppDelegate.selectGroupByNumber(_:)), "\(n)", tag: n))
         }
         tabItems.append(.separator())
-        for n in 1...10 { // ⌥⌘1…9 → tabs 1…9, ⌥⌘0 → tab 10
-            tabItems.append(item("Show Tab \(n)", #selector(AppDelegate.selectTabByNumber(_:)),
-                                 n == 10 ? "0" : "\(n)", [.command, .option], tag: n))
-        }
-        tabItems.append(.separator())
-        for n in 11...20 { // ⌃⌘1…9 → tabs 11…19, ⌃⌘0 → tab 20
-            tabItems.append(item("Show Tab \(n)", #selector(AppDelegate.selectTabByNumber(_:)),
-                                 n == 20 ? "0" : "\(n - 10)", [.command, .control], tag: n))
+        for n in 1...9 {
+            tabItems.append(item(n == 9 ? "Show Last Tab in Group" : "Show Tab \(n) in Group",
+                                 #selector(AppDelegate.selectTabByNumber(_:)), "\(n)", [.command, .option], tag: n))
         }
         _ = submenu("Tab", tabItems)
 
