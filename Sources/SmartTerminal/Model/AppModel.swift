@@ -746,13 +746,6 @@ final class AppModel {
         set { UserDefaults.standard.set(newValue, forKey: "resumeOnOpen") }
     }
 
-    /// Resume every saved session at launch, not just the ones you open. Off by default, since
-    /// it starts every shell and re-attaches every agent up front.
-    static var resumesAllOnLaunch: Bool {
-        get { UserDefaults.standard.bool(forKey: "resumeAllOnLaunch") }
-        set { UserDefaults.standard.set(newValue, forKey: "resumeAllOnLaunch") }
-    }
-
     func dismissResume(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.updateTab(tabID) { $0.agentSession = nil; $0.tmuxSession = nil; $0.remoteSession = nil } }
