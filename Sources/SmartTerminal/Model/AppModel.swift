@@ -712,37 +712,19 @@ final class AppModel {
     func resumeAll() { recoverableTabs.forEach(resumeAgent) }
 
     /// Resume saved sessions a few at a time, so a big restore doesn't start every shell and
-    /// re-attach every agent in one burst. Each batch waits for its agents to come up before the
-    /// next starts, capped at `maxWait` so one slow session can't stall the rest. resumeAgent is a
-    /// no-op for a tab already resumed, so working from one snapshot is fine.
-    func resumeAllBatched(batchSize: Int = 3, maxWait: TimeInterval = 8) {
-        resumeNextBatch(recoverableTabs, batchSize: batchSize, maxWait: maxWait)
+    /// re-attach every agent in one burst. resumeAgent is a no-op for a tab already resumed, so
+    /// working from one snapshot is fine.
+    func resumeAllBatched(batchSize: Int = 3, interval: TimeInterval = 1.8) {
+        scheduleResumeBatch(recoverableTabs, batchSize: batchSize, interval: interval)
     }
 
-    private func resumeNextBatch(_ tabs: [UUID], batchSize: Int, maxWait: TimeInterval) {
+    private func scheduleResumeBatch(_ tabs: [UUID], batchSize: Int, interval: TimeInterval) {
         guard !tabs.isEmpty else { return }
-        let batch = Array(tabs.prefix(batchSize))
-        batch.forEach(resumeAgent)
+        tabs.prefix(batchSize).forEach(resumeAgent)
         let rest = Array(tabs.dropFirst(batchSize))
         guard !rest.isEmpty else { return }
-        awaitBatch(batch, rest: rest, batchSize: batchSize, maxWait: maxWait,
-                   deadline: Date().addingTimeInterval(maxWait))
-    }
-
-    /// Continues to the next batch once every agent in this one has registered, or the deadline
-    /// passes. Tabs with no saved agent (plain shell / tmux) come up at once and don't gate.
-    private func awaitBatch(_ batch: [UUID], rest: [UUID], batchSize: Int,
-                            maxWait: TimeInterval, deadline: Date) {
-        let ready = batch.allSatisfy { id in
-            guard let wid = windowID(containingTab: id), window(wid)?.tab(id)?.agentSession != nil else { return true }
-            return agents[id] != nil
-        }
-        if ready || Date() >= deadline {
-            resumeNextBatch(rest, batchSize: batchSize, maxWait: maxWait)
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            self?.awaitBatch(batch, rest: rest, batchSize: batchSize, maxWait: maxWait, deadline: deadline)
+        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { [weak self] in
+            self?.scheduleResumeBatch(rest, batchSize: batchSize, interval: interval)
         }
     }
 
