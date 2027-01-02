@@ -227,16 +227,8 @@ import Testing
         }
         #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 30), transcript: nil, terminalTitle: (.idle, "x"), now: now)?.status == .busy)
         #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 3600), transcript: nil, terminalTitle: (.idle, "x"), now: now)?.status == .idle)
-        // "shell" is read through Claude's title. A foreground `!` command keeps a busy title, so
-        // it stays busy however long it runs…
-        #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 3600, status: "shell"), transcript: nil, terminalTitle: (.busy, "x"), now: now)?.status == .busy)
-        #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 5, status: "shell"), transcript: nil, terminalTitle: (.busy, "x"), now: now)?.status == .busy)
-        // …but a background shell left running after the turn does not: Claude's title reads idle,
-        // so the tab reads idle immediately rather than spinning "Working" forever.
-        #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 5, status: "shell"), transcript: nil, terminalTitle: (.idle, "x"), now: now)?.status == .idle)
-        #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 5, status: "shell"), transcript: nil, terminalTitle: (.waiting, "x"), now: now)?.status == .waiting)
-        // With no title signal at all, "shell" stays busy.
-        #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 5, status: "shell"), transcript: nil, terminalTitle: nil, now: now)?.status == .busy)
+        // A long `!` command ("shell") is real work, however old.
+        #expect(AgentSnapshot.make(record: busy(updatedSecondsAgo: 3600, status: "shell"), transcript: nil, terminalTitle: (.idle, "x"), now: now)?.status == .busy)
         t.customTitle = "Renamed"
         #expect(AgentSnapshot.make(record: rec, transcript: t, terminalTitle: nil)?.title == "Renamed")
         // Nothing but the terminal title (before the transcript exists).
