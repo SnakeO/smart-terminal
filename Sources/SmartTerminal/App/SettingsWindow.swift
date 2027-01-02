@@ -115,7 +115,7 @@ struct SettingsView: View {
                     .labelsHidden().toggleStyle(.switch)
             }
             Divider().padding(.leading, 12)
-            SettingsRow("Resume all on launch", "Bring every saved session up at startup (3 at a time), not just the ones you open") {
+            SettingsRow("Resume all on launch", "Bring every saved session up at startup, not just the ones you open") {
                 Toggle("", isOn: Binding(get: { AppModel.resumesAllOnLaunch }, set: { AppModel.resumesAllOnLaunch = $0 }))
                     .labelsHidden().toggleStyle(.switch)
             }

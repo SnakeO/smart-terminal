@@ -711,23 +711,6 @@ final class AppModel {
 
     func resumeAll() { recoverableTabs.forEach(resumeAgent) }
 
-    /// Resume saved sessions a few at a time, so a big restore doesn't start every shell and
-    /// re-attach every agent in one burst. resumeAgent is a no-op for a tab already resumed, so
-    /// working from one snapshot is fine.
-    func resumeAllBatched(batchSize: Int = 3, interval: TimeInterval = 1.8) {
-        scheduleResumeBatch(recoverableTabs, batchSize: batchSize, interval: interval)
-    }
-
-    private func scheduleResumeBatch(_ tabs: [UUID], batchSize: Int, interval: TimeInterval) {
-        guard !tabs.isEmpty else { return }
-        tabs.prefix(batchSize).forEach(resumeAgent)
-        let rest = Array(tabs.dropFirst(batchSize))
-        guard !rest.isEmpty else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { [weak self] in
-            self?.scheduleResumeBatch(rest, batchSize: batchSize, interval: interval)
-        }
-    }
-
     /// Shell ▸ Unload Idle tmux Tabs (on by default): see IdleUnload.
     static var unloadsIdleTabs: Bool {
         get { UserDefaults.standard.object(forKey: "unloadIdleTabs") as? Bool ?? true }
