@@ -5,7 +5,7 @@ import Testing
 private func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
 
 private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) -> GroupSnapshot {
-    GroupSnapshot(groups: Dictionary(uniqueKeysWithValues: groups.map { (id($0.0), .init(name: $0.1, color: .slot8)) }),
+    GroupSnapshot(groups: Dictionary(uniqueKeysWithValues: groups.map { (id($0.0), .init(name: $0.1, color: .blue)) }),
                   order: groups.map { id($0.0) }, sessions: sessions.mapValues(id))
 }
 
@@ -111,7 +111,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
     @Test func recordsRoundTrip() {
         let long = String(repeating: "x", count: 70)
         var s = snap([(2, "Wörk, \"quoted\""), (1, "")], ["plain": 1, long: 2, "émile": 1])
-        s.groups[id(1)]?.color = .slot2
+        s.groups[id(1)]?.color = .orange
         let records = GroupRecords.encode(s)
         #expect(records.keys.allSatisfy { $0.utf8.count <= 64 })
         #expect(GroupRecords.decode(records) == s)
@@ -128,7 +128,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         // Each changes something before hearing of the other.
         m.sessions["b"] = id(2)
         p.sessions["a"] = nil
-        p.set(TabGroup(id: id(3), name: "From phone", color: .slot1))
+        p.set(TabGroup(id: id(3), name: "From phone", color: .red))
         m = mac.sync(m).snapshot
         p = phone.sync(p).snapshot
         m = mac.sync(m).snapshot
@@ -189,7 +189,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         return t
     }
     private func layout(_ tabs: [TerminalTab], _ groups: [(Int, String)]) -> AppLayout {
-        AppLayout(windows: [WindowLayout(tabs: tabs, groups: groups.map { TabGroup(id: id($0.0), name: $0.1, color: .slot8) })])
+        AppLayout(windows: [WindowLayout(tabs: tabs, groups: groups.map { TabGroup(id: id($0.0), name: $0.1, color: .blue) })])
     }
 
     @Test func tabsFillTheSnapshot() {
@@ -215,7 +215,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         t.absorb(l.windows, live: [:], into: &s)
         #expect(s.groups.count == 2 && s.sessions == ["a": id(1), "b": id(1)])
         // Dragging a tab does move its session.
-        l.place(tab: id(103), in: TabGroup(id: id(2), name: "Empty", color: .slot8), select: false)
+        l.place(tab: id(103), in: TabGroup(id: id(2), name: "Empty", color: .blue), select: false)
         t.absorb(l.windows, live: [:], into: &s)
         #expect(s.sessions["b"] == id(2))
         l.windows[0].removeFromGroup(tab: id(103))
@@ -289,7 +289,7 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         var l = layout([tab(1, "a", group: 1)], [(1, "Work")])
         l.windows.append(WindowLayout(tabs: [tab(2, "b")]))
         let from = l.windows[1].id
-        let emptied = l.place(tab: id(102), in: TabGroup(id: id(1), name: "Work", color: .slot8), select: true)
+        let emptied = l.place(tab: id(102), in: TabGroup(id: id(1), name: "Work", color: .blue), select: true)
         #expect(emptied == from)
         #expect(l.windows[0].tabs(in: id(1)).count == 2)
         #expect(l.windows[0].activeTabID == id(102))

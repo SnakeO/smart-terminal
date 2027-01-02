@@ -177,7 +177,7 @@ final class DebugChannel {
             if let t = activeTab { model.rename(tab: t.id, to: a1) }
         case "tabColor":
             // tabColor <grey|blue|red|yellow|green|pink|purple|cyan|orange|default>
-            if let t = activeTab { model.setTabColor(t.id, to: a1 == "default" ? nil : GroupColor(storage: a1)) }
+            if let t = activeTab { model.setTabColor(t.id, to: a1 == "default" ? nil : GroupColor(rawValue: a1)) }
         case "roomTalk": // roomTalk <on|off> — toggle "Agents can talk freely" on the active tab's group
             if let g = activeTab?.groupID { model.updateGroup(g) { $0.agentsCanTalk = (a1 != "off") } }
         case "roomProbe": // roomProbe <path> — write the active tab's room + peers as JSON
@@ -204,7 +204,7 @@ final class DebugChannel {
             if let g = keyWindowID.flatMap({ model.window($0)?.tab(t.id)?.groupID }) {
                 model.updateGroup(g) { g in
                     g.name = a1
-                    g.color = GroupColor(storage: a2)
+                    if let c = GroupColor(rawValue: a2) { g.color = c }
                 }
             }
         case "joinPrevGroup":

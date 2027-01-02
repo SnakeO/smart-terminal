@@ -425,7 +425,8 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     /// First unused color in this window, else cycles.
     public func nextColor() -> GroupColor {
         let used = Set(groups.values.map(\.color))
-        return GroupColor.slots.first { !used.contains($0) } ?? GroupColor.slot(groups.count % 12 + 1)
+        let palette: [GroupColor] = [.blue, .red, .yellow, .green, .pink, .purple, .cyan, .orange, .grey]
+        return palette.first { !used.contains($0) } ?? palette[groups.count % palette.count]
     }
 
     // MARK: - Invariants

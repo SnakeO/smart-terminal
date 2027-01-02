@@ -13,7 +13,7 @@ func make(_ spec: String) -> (WindowLayout, [String: UUID], [String: UUID]) {
         var tok = token
         if tok.hasPrefix("[") {
             let name = String(tok.dropFirst().dropLast()) // "[G:" -> "G"
-            let g = TabGroup(name: name, color: .slot8)
+            let g = TabGroup(name: name, color: .blue)
             groups.append(g); groupIDs[name] = g.id; current = g.id
             continue
         }
@@ -112,7 +112,7 @@ func render(_ w: WindowLayout) -> String {
         var (w, t, _) = make("[G: a b c] d")
         let h = w.createGroup(with: t["b"]!, name: "H")!
         #expect(render(w) == "[G: a c] [H: b] d")
-        #expect(h.color != .slot8 || w.groups.count == 2)
+        #expect(h.color != .blue || w.groups.count == 2)
         #expect(w.violations().isEmpty)
     }
 
@@ -498,20 +498,20 @@ func render(_ w: WindowLayout) -> String {
 
     @Test func overrideWinsAndClearInherits() {
         var (w, t, g) = make("[G: a] b")
-        let group = w.group(g["G"]!) // .slot8 from make
-        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .slot8)       // inherits group
+        let group = w.group(g["G"]!) // .blue from make
+        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .blue)       // inherits group
         #expect(tab(w, t["b"]!).effectiveColor(in: nil) == nil)           // ungrouped, no override
-        w.setTabColor(t["a"]!, to: .slot10)
-        #expect(tab(w, t["a"]!).color == .slot10)
-        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .slot10)     // override wins
+        w.setTabColor(t["a"]!, to: .purple)
+        #expect(tab(w, t["a"]!).color == .purple)
+        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .purple)     // override wins
         w.setTabColor(t["a"]!, to: nil)
         #expect(tab(w, t["a"]!).color == nil)
-        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .slot8)       // cleared → inherits again
+        #expect(tab(w, t["a"]!).effectiveColor(in: group) == .blue)       // cleared → inherits again
     }
 
     @Test func settingColorKeepsGroupMembership() {
         var (w, t, g) = make("[G: a]")
-        w.setTabColor(t["a"]!, to: .slot1)
+        w.setTabColor(t["a"]!, to: .red)
         #expect(tab(w, t["a"]!).groupID == g["G"]!)
     }
 

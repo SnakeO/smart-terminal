@@ -186,10 +186,8 @@ struct TabContextMenu: View {
         Menu("Color") {
             Button((tab.color == nil ? "✓ " : "") + "Default") { model.setTabColor(tab.id, to: nil) }
             Divider()
-            ForEach(ColorSetStore.shared.pickerColors, id: \.self) { c in
-                Button { model.setTabColor(tab.id, to: c) } label: {
-                    Label { Text((tab.color == c ? "✓ " : "") + c.displayName) } icon: { Image(nsImage: ColorSetStore.shared.swatchImage(c)) }
-                }
+            ForEach(GroupColor.allCases, id: \.self) { c in
+                Button((tab.color == c ? "✓ " : "") + c.displayName) { model.setTabColor(tab.id, to: c) }
             }
         }
         Divider()
