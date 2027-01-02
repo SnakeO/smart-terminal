@@ -7,13 +7,13 @@ import Testing
     }
 
     @Test func hiddenTmuxTabUnloadsAfterThreshold() {
-        #expect(unload(7200))                         // a plain tmux shell, idle long enough
+        #expect(unload(7200))
+        #expect(unload(9000, agent: .idle))
         #expect(!unload(7199))
     }
 
     @Test func keepsWhatWouldLoseSomething() {
         #expect(!unload(99999, tmux: false))          // a plain shell or Claude here: unloading ends it
-        #expect(!unload(99999, agent: .idle))        // idle-looking, but may hold a live connection (scheduled jobs)
         #expect(!unload(99999, agent: .busy))        // working: its finish would go unnoticed
         #expect(!unload(99999, agent: .waiting))     // a permission prompt waits for you
         #expect(!unload(99999, attention: true))     // a bell not yet seen
