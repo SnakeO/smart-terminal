@@ -48,11 +48,7 @@ struct WindowContentView: View {
             // container alive and only swaps the terminal view inside it.
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    // Identity is tied to the layout: switching Sidebar <-> Tab strip moves this
-                    // host to the other layout's parent, which orphaned the terminal NSView and
-                    // blanked the content. Rebuilding on the switch re-attaches it cleanly.
                     TerminalContainer(tab: window?.activeTab, model: model)
-                        .id(tabLayout)
                         .background(terminalBackground)
                     TerminalStatusBar(tab: window?.activeTab, model: model)
                 }
