@@ -135,7 +135,7 @@ final class MonitorRoomPlugin {
 
     private func sendHello() {
         send(["type": "hello", "protocol": 1, "id": "com.pluginslab.smartterminal",
-              "name": "Smart Terminal", "can": ["go", "type", "alone"]])
+              "name": "Smart Terminal", "can": ["go"]])
     }
 
     /// Re-registers on every model change (withObservationTracking fires once), then republishes.
@@ -246,63 +246,9 @@ final class MonitorRoomPlugin {
             }
             bringForward(tabID, model: model)
             result(request, ok: true)
-        case "type":
-            handleType(obj)
         default:
-            break // ignore unknown types we don't advertise (watch, …)
+            break // ignore unknown types and anything we don't advertise yet (type, watch, …)
         }
-    }
-
-    /// Enters text into a tab as if typed there, without selecting it or coming forward. `submit`
-    /// presses Return after; `alone` types only when nothing is half-written on the input line.
-    /// Control characters are stripped; a multi-line text goes in as one bracketed paste when the
-    /// program has that mode on. Refused while the app is locked.
-    private func handleType(_ obj: [String: Any]) {
-        let request = obj["request"]
-        if AppLock.shared.locked {
-            result(request, ok: false, reason: "Smart Terminal is locked")
-            return
-        }
-        guard let model, let place = obj["place"] as? String, let tabID = UUID(uuidString: place),
-              model.windowID(containingTab: tabID) != nil, let session = model.sessions.existing(tabID) else {
-            result(request, ok: false, reason: "That tab has closed")
-            return
-        }
-        if obj["alone"] as? Bool == true, Self.hasPendingInput(session) {
-            result(request, ok: false, reason: "Something is half-written there")
-            return
-        }
-        let text = Self.stripControlCharacters(obj["text"] as? String ?? "")
-        if !text.isEmpty {
-            let crText = text.replacingOccurrences(of: "\n", with: "\r")
-            if session.view.getTerminal().bracketedPasteMode, text.contains("\n") {
-                session.view.send(txt: "\u{1b}[200~"); session.view.send(txt: crText); session.view.send(txt: "\u{1b}[201~")
-            } else {
-                session.view.send(txt: crText)
-            }
-        }
-        if obj["submit"] as? Bool == true { session.view.send(txt: "\r") }
-        result(request, ok: true)
-    }
-
-    /// True when the input line has something the person is part-way through typing, so `alone`
-    /// typing holds off. We read the text BEFORE the cursor (a dim suggestion sits after it) and
-    /// strip a leading prompt; anything left is real input. If we can't read it, we say yes.
-    private static func hasPendingInput(_ session: TerminalSession) -> Bool {
-        let term = session.view.getTerminal()
-        let (cx, cy) = term.getCursorLocation()
-        guard cx > 0, let line = term.getLine(row: cy)?.translateToString(trimRight: false) else { return cx > 0 }
-        let chars = Array(line)
-        let before = String(chars[0 ..< min(cx, chars.count)])
-        let prompt = CharacterSet(charactersIn: " \t│┃╎|>❯›»⟩$#%◆*")
-        return !before.trimmingCharacters(in: prompt).isEmpty
-    }
-
-    /// Keeps newlines (they become the paste content) and drops other control characters.
-    private static func stripControlCharacters(_ s: String) -> String {
-        var out = String.UnicodeScalarView()
-        for u in s.unicodeScalars where u == "\n" || !(u.value < 0x20 || u.value == 0x7F) { out.append(u) }
-        return String(out)
     }
 
     private func result(_ request: Any?, ok: Bool, reason: String? = nil) {
