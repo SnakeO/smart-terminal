@@ -7,7 +7,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     let model = AppModel()
     private var controllers: [UUID: WindowController] = [:]
     private var settingsWindow: NSWindow?
-    private let pushToTalk = PushToTalkMonitor()
     private(set) var isTerminating = false
     #if DEBUG
     private var debug: DebugChannel?
@@ -40,12 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // Register agy's real-time status hand-off on launch (idempotent, non-destructive), so its
         // per-tab status helper runs without anyone opening the setup menu.
         Task.detached(priority: .utility) { HandoffSetup.autoInstallAgy() }
-        // Push-to-talk voice dictation: hold double-Control to dictate a message to an agent.
-        pushToTalk.isEnabled = { VoiceSettingsStore.shared.settings.enabled }
-        pushToTalk.onStart = { [weak self] in self?.model.voice.beginListening() }
-        pushToTalk.onStop = { [weak self] in self?.model.voice.finishListening() }
-        pushToTalk.onCancel = { [weak self] in self?.model.voice.cancel() }
-        pushToTalk.start()
         // After the restored front tabs have started their shells.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.offerToEndLeftovers(quietIfNone: true) }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in

@@ -86,9 +86,6 @@ final class AppModel {
     @ObservationIgnored weak var windows: WindowManaging?
     @ObservationIgnored var notifier: Notifier?
     @ObservationIgnored private let store: LayoutStore
-    /// Voice dictation coordinator (push-to-talk → speech → interpreter → deliver). Observed directly
-    /// by the HUD, so it's ignored here.
-    @ObservationIgnored lazy var voice = VoiceCoordinator(model: self)
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     init(store: LayoutStore = .default()) {
