@@ -250,19 +250,12 @@ private struct CategoryRow: View {
     var dimmed = false
     let select: () -> Void
     var doubleClick: (() -> Void)?
-    var showDragHandle = false
 
     @State private var hovering = false
     @Environment(\.panelPalette) private var palette
 
     var body: some View {
         HStack(spacing: 6) {
-            if showDragHandle {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
-                    .frame(width: 7).opacity(hovering ? 0.8 : 0)
-                    .help("Drag to reorder")
-            }
             switch icon {
             case .symbol(let s): Image(systemName: s).foregroundStyle(.secondary).frame(width: 16)
             case .color(let c): Circle().fill(c).frame(width: 10, height: 10).frame(width: 16)
@@ -310,21 +303,10 @@ private struct GroupCategoryRow: View {
     }
 
     var body: some View {
-        let isHidden = HiddenGroupsStore.shared.isHidden(group.id)
-        HStack(spacing: 3) {
-            Button { HiddenGroupsStore.shared.toggle(group.id) } label: {
-                Image(systemName: isHidden ? "square" : "checkmark.square.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(isHidden ? AnyShapeStyle(.tertiary) : AnyShapeStyle(group.color.color))
-                    .frame(width: 18)
-            }
-            .buttonStyle(.plain)
-            .help(isHidden ? "Show in All Sessions" : "Hide from All Sessions")
-
-            CategoryRow(title: group.name.isEmpty ? "Unnamed \(group.color.displayName) Group" : group.name,
+        CategoryRow(title: group.name.isEmpty ? "Unnamed \(group.color.displayName) Group" : group.name,
                     icon: .color(group.color.color), tabs: tabs, unopened: unopened, model: model,
-                    selected: selected, dimmed: group.name.isEmpty || isHidden, select: select,
-                    doubleClick: { model.editingGroupID = group.id }, showDragHandle: true)
+                    selected: selected, dimmed: group.name.isEmpty, select: select,
+                    doubleClick: { model.editingGroupID = group.id })
             .overlay {
                 if hinted {
                     RoundedRectangle(cornerRadius: 7).strokeBorder(group.color.color, lineWidth: 2)
@@ -351,7 +333,6 @@ private struct GroupCategoryRow: View {
                         case nil: nil
                         }
                     })
-        }
     }
 }
 
@@ -552,8 +533,7 @@ private struct SessionList: View {
     /// order, dropping empty ones.
     private func groupSections() -> [GroupSection] {
         var out: [GroupSection] = []
-        let hidden = HiddenGroupsStore.shared.hidden
-        for g in model.displayedGroups(in: windowID) where !hidden.contains(g.id) {
+        for g in model.displayedGroups(in: windowID) {
             let rows = model.rows(in: .group(g.id), window: windowID)
             if !rows.isEmpty { out.append(GroupSection(id: g.id.uuidString, group: g, title: g.name, rows: rows)) }
         }
