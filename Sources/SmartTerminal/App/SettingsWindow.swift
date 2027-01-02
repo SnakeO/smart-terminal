@@ -140,7 +140,7 @@ struct SettingsView: View {
             Divider().padding(.leading, 12)
             AgentRow("Antigravity", "Status line", on: true)
         }
-        infoNote("Smart Terminal watches these automatically — it reads each agent's own status, it doesn't run them. Command hand-off and the MonitorRoom iPad plugin run on their own too.")
+        infoNote("Smart Terminal watches these automatically — it reads each agent's own status, it doesn't run them. Command hand-off and the Window Mirror iPad plugin run on their own too.")
         infoNote("Letting the agents in a group talk to each other (\u{201C}Rooms\u{201D}) is a per-group switch — right-click a group and tick \u{201C}Agents can talk freely.\u{201D}")
     }
 
